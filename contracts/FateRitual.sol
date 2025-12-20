@@ -46,7 +46,9 @@ contract FateRitual is Ownable, ReentrancyGuard {
     IFateToken public immutable fateToken;
     IERC20 public immutable pforkNeoX;
 
-    /// @notice Dead address for "burning" tokens (tokens sent here are effectively destroyed)
+    /// @notice Dead address for "burning" tokens on Neo X (tokens sent here are effectively destroyed)
+    /// Note: Ethereum burns use 0x0000000000000000000000000000000000000001 (ecrecover precompile)
+    /// because MetaMask blocks sends to 0xdEaD on mainnet, but ETH burns are verified off-chain anyway.
     address public constant BURN_ADDRESS = 0x000000000000000000000000000000000000dEaD;
 
     /// @notice Treasury address for toll payments
