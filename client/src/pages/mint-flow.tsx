@@ -686,12 +686,19 @@ export default function MintFlow() {
              </div>
 
              <div className="p-4 bg-purple-500/5 border border-purple-500/20 rounded-md mb-4">
-                <p className="text-sm font-medium text-purple-400 mb-3">How to burn on Ethereum:</p>
+                <p className="text-sm font-medium text-purple-400 mb-3">How to burn on Ethereum (via Etherscan):</p>
+                <p className="text-xs text-purple-400/60 mb-3">
+                    MetaMask blocks sends to burn addresses. Use Etherscan's contract interface instead:
+                </p>
                 <ol className="text-sm text-purple-400/80 space-y-2 list-decimal list-inside">
-                    <li>Switch MetaMask to Ethereum Mainnet</li>
-                    <li>Send 1 PFORK to the burn address below</li>
-                    <li>Copy the transaction hash after confirmation</li>
-                    <li>Paste it below for verification</li>
+                    <li>Click the Etherscan link below to open PFORK contract</li>
+                    <li>Go to "Contract" tab, then "Write Contract"</li>
+                    <li>Connect your wallet via "Connect to Web3"</li>
+                    <li>Find <code className="bg-black/30 px-1 rounded">transfer</code> function</li>
+                    <li>Enter recipient: <code className="bg-black/30 px-1 rounded text-xs">0x000000000000000000000000000000000000dEaD</code></li>
+                    <li>Enter amount: <code className="bg-black/30 px-1 rounded text-xs">1000000000000000000</code> (1 PFORK with 18 decimals)</li>
+                    <li>Click "Write" and confirm in MetaMask</li>
+                    <li>Copy the transaction hash and paste below</li>
                 </ol>
                 <div className="mt-3 p-2 bg-black/30 rounded">
                     <p className="text-xs text-purple-400/60 mb-1">Burn Address (click to copy):</p>
@@ -706,14 +713,22 @@ export default function MintFlow() {
                         0x000000000000000000000000000000000000dEaD
                     </code>
                 </div>
-                <div className="mt-3">
+                <div className="mt-3 flex flex-wrap gap-3">
+                    <a 
+                        href={`https://etherscan.io/address/${CONTRACT_CONFIG.PITCHFORK_ETH}#writeContract`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-xs text-purple-400 underline inline-flex items-center gap-1 font-medium"
+                    >
+                        Open PFORK Write Contract <ExternalLink className="w-3 h-3" />
+                    </a>
                     <a 
                         href={`https://etherscan.io/token/${CONTRACT_CONFIG.PITCHFORK_ETH}`}
                         target="_blank"
                         rel="noreferrer"
-                        className="text-xs text-purple-400 underline inline-flex items-center gap-1"
+                        className="text-xs text-purple-400/70 underline inline-flex items-center gap-1"
                     >
-                        View PFORK on Etherscan <ExternalLink className="w-3 h-3" />
+                        View Token Info <ExternalLink className="w-3 h-3" />
                     </a>
                 </div>
              </div>
