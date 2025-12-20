@@ -13,7 +13,7 @@ import "@openzeppelin/contracts/token/ERC20/IERC20.sol";
  * @dev Deployed on Neo X Mainnet
  *
  * Ritual requirements per mint:
- * 1) Burn 1 PFORK on Neo N3 (verified via Message Bridge OR trusted verifier)
+ * 1) Burn 1 PFORK on Neo N3 (verified via Message Bridge OR trusted verifier OR bridge-first flow)
  * 2) Burn 1 PFORK on Neo X (direct burnFrom caller)
  * 3) Burn 1 PFORK on Ethereum (verified via trusted verifier)
  * 4) Pay 1 GAS toll to treasury (on Neo X via msg.value OR verified N3 payment)
@@ -25,6 +25,7 @@ import "@openzeppelin/contracts/token/ERC20/IERC20.sol";
  * - Adds pause circuit breaker
  * - Adds participant-consent gating via EIP-191 signature for off-chain verifications
  * - Tracks tolls as AMOUNT (not count); also tracks count separately
+ * - Supports bridge-first N3 flow: users can bridge N3 PFORK to Neo X and burn wrapped tokens
  */
 
 interface IFateToken {
@@ -45,6 +46,10 @@ contract FateRitual is Ownable, ReentrancyGuard {
 
     IFateToken public immutable fateToken;
     IERC20 public immutable pforkNeoX;
+
+    /// @notice Bridged N3 PFORK token on Neo X (for bridge-first flow)
+    /// @dev Can be zero initially and configured later via setBridgedN3Token
+    IERC20 public pforkBridgedN3;
 
     /// @notice Dead address for "burning" tokens on Neo X (tokens sent here are effectively destroyed)
     /// Note: Ethereum burns use 0x0000000000000000000000000000000000000001 (ecrecover precompile)
@@ -113,6 +118,7 @@ contract FateRitual is Ownable, ReentrancyGuard {
     // =========================
 
     event N3BurnVerified(address indexed participant, bytes32 n3TxHash, bytes32 proofId);
+    event N3BurnExecuted(address indexed participant, uint256 amount);
     event NeoXBurnExecuted(address indexed participant, uint256 amount);
     event EthBurnVerified(address indexed participant, bytes32 ethTxHash, bytes32 proofId);
 
@@ -124,6 +130,7 @@ contract FateRitual is Ownable, ReentrancyGuard {
     event TreasuryUpdated(address indexed oldTreasury, address indexed newTreasury);
     event VerifierUpdated(address indexed verifier, bool trusted);
     event MessageBridgeUpdated(address indexed bridge);
+    event BridgedN3TokenUpdated(address indexed oldToken, address indexed newToken);
     event Paused(bool paused);
 
     // =========================
@@ -142,6 +149,7 @@ contract FateRitual is Ownable, ReentrancyGuard {
     error ZeroTxHash();
     error NotTrustedVerifier();
     error PausedError();
+    error BridgedTokenNotConfigured();
 
     // =========================
     // Modifiers
@@ -160,6 +168,7 @@ contract FateRitual is Ownable, ReentrancyGuard {
         address _fateToken,
         address _treasury,
         address _pforkNeoX,
+        address _pforkBridgedN3,
         uint256 _pforkBurnAmount
     ) Ownable(msg.sender) {
         if (_fateToken == address(0) || _treasury == address(0) || _pforkNeoX == address(0)) {
@@ -171,6 +180,11 @@ contract FateRitual is Ownable, ReentrancyGuard {
         treasury = _treasury;
         pforkNeoX = IERC20(_pforkNeoX);
         PFORK_BURN_AMOUNT = _pforkBurnAmount;
+
+        // Bridged N3 token can be zero initially and configured later
+        if (_pforkBridgedN3 != address(0)) {
+            pforkBridgedN3 = IERC20(_pforkBridgedN3);
+        }
     }
 
     // =========================
@@ -194,6 +208,15 @@ contract FateRitual is Ownable, ReentrancyGuard {
         // allow disabling by setting to 0
         messageBridge = IMessageBridge(_bridge);
         emit MessageBridgeUpdated(_bridge);
+    }
+
+    /// @notice Configure the bridged N3 PFORK token address
+    /// @param _bridgedN3Token Address of the bridged N3 PFORK token on Neo X
+    function setBridgedN3Token(address _bridgedN3Token) external onlyOwner {
+        if (_bridgedN3Token == address(0)) revert ZeroAddress();
+        address oldToken = address(pforkBridgedN3);
+        pforkBridgedN3 = IERC20(_bridgedN3Token);
+        emit BridgedN3TokenUpdated(oldToken, _bridgedN3Token);
     }
 
     function setPaused(bool _paused) external onlyOwner {
@@ -262,13 +285,14 @@ contract FateRitual is Ownable, ReentrancyGuard {
     }
 
     // =========================
-    // Burn Verification: Neo N3
+    // Burn Verification: Neo N3 (Native - for backwards compatibility)
     // =========================
 
     /**
-     * @notice Verify and record N3 PFORK burn.
+     * @notice Verify and record N3 PFORK burn (native N3 burn path).
      * @dev Must be submitted by a trusted verifier OR validated via messageBridge.
      *      Additionally requires participant consent signature to prevent griefing.
+     *      Kept for backwards compatibility - some users may have already burned on N3 natively.
      *
      * @param participant Ritual participant
      * @param n3TxHash N3 burn transaction hash (as bytes32)
@@ -306,6 +330,35 @@ contract FateRitual is Ownable, ReentrancyGuard {
 
         emit N3BurnVerified(participant, n3TxHash, pid);
         _checkAndComplete(participant);
+    }
+
+    // =========================
+    // Burn Execution: Bridged N3 (Bridge-first flow)
+    // =========================
+
+    /**
+     * @notice Burn bridged N3 PFORK on Neo X (bridge-first flow).
+     * @dev Users bridge their N3 PFORK to Neo X first (getting wrapped tokens),
+     *      then call this function to burn those wrapped tokens.
+     *      Requires prior allowance to this contract for PFORK_BURN_AMOUNT.
+     *      Tokens are sent to the BURN_ADDRESS (0x...dEaD) to effectively destroy them.
+     */
+    function burnBridgedN3() external nonReentrant whenNotPaused {
+        if (address(pforkBridgedN3) == address(0)) revert BridgedTokenNotConfigured();
+
+        RitualState storage state = rituals[msg.sender];
+
+        if (state.n3Burned) revert AlreadyBurned();
+        if (state.completed) revert AlreadyCompleted();
+
+        bool success = pforkBridgedN3.transferFrom(msg.sender, BURN_ADDRESS, PFORK_BURN_AMOUNT);
+        if (!success) revert TransferFailed();
+
+        state.n3Burned = true;
+        totalN3Burns += 1;
+
+        emit N3BurnExecuted(msg.sender, PFORK_BURN_AMOUNT);
+        _checkAndComplete(msg.sender);
     }
 
     // =========================

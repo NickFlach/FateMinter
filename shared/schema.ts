@@ -27,6 +27,13 @@ export const rituals = pgTable("rituals", {
   // Burn status
   n3Burned: boolean("n3_burned").default(false),
   n3TxHash: text("n3_tx_hash"),
+  n3BurnMethod: text("n3_burn_method"), // "BRIDGE" (bridged to Neo X then burned) or "NATIVE" (verified via trusted verifier)
+  
+  // Bridge tracking for N3 (when using bridge-first flow)
+  bridgeMessageId: text("bridge_message_id"), // Neo bridge message ID for tracking
+  bridgeStatus: text("bridge_status"), // "PENDING", "FINALIZED", "BURNED"
+  bridgedAmount: text("bridged_amount"), // Amount bridged from N3
+  
   neoXBurned: boolean("neox_burned").default(false),
   neoXTxHash: text("neox_tx_hash"),
   ethBurned: boolean("eth_burned").default(false),
