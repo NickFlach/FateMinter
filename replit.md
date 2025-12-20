@@ -87,3 +87,17 @@ npm run db:push
   - NeoLine wallet integration
   - Backend API with PostgreSQL
   - OpenZeppelin smart contracts for external audit
+- December 2024: UX and Security Improvements
+  - Trusted verifier backend for cross-chain burn attestation
+  - Burn amount validation (minimum 1 PFORK required)
+  - Ritual status display for returning users
+  - Gas cost estimates before each step
+  - Status polling to sync progress across devices
+  - Refactored FateDeployer to fix stack-too-deep errors
+
+## Deployment
+See `DEPLOYMENT.md` for the complete deployment cheat sheet including:
+- Environment variables and secrets
+- Verifier wallet setup
+- Security validations
+- Troubleshooting guide

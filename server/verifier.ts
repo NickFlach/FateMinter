@@ -14,6 +14,12 @@ const CONTRACT_CONFIG = {
   RITUAL_NEOX: "0xE59a9C79b49139F8ad8f005d752F065EA1BE9cC0",
 };
 
+// Required burn amounts (1 PFORK on each chain, with respective decimals)
+const REQUIRED_BURN_AMOUNTS = {
+  ETH: ethers.parseUnits("1", 18),  // 1 PFORK (18 decimals on ETH)
+  N3: BigInt("100000000"),          // 1 PFORK (8 decimals on N3/NEP-17)
+};
+
 export interface VerificationRequest {
   chain: "N3" | "ETH";
   txHash: string;
@@ -195,6 +201,16 @@ export class BurnVerifier {
         };
       }
 
+      // Validate burn amount
+      const burnedAmount = BigInt(verification.amount || "0");
+      if (burnedAmount < REQUIRED_BURN_AMOUNTS.N3) {
+        return { 
+          success: false, 
+          error: `Insufficient burn amount: ${burnedAmount} < ${REQUIRED_BURN_AMOUNTS.N3} (1 PFORK required)`,
+          verified: false 
+        };
+      }
+
       const txHashBytes32 = ethers.zeroPadValue(ethers.toBeHex(n3TxHash), 32);
       
       const tx = await this.ritualContract.verifyN3Burn(
@@ -236,6 +252,16 @@ export class BurnVerifier {
         return { 
           success: false, 
           error: `Burn was from ${verification.from}, not ${participant}`,
+          verified: false 
+        };
+      }
+
+      // Validate burn amount
+      const burnedAmount = BigInt(verification.amount || "0");
+      if (burnedAmount < REQUIRED_BURN_AMOUNTS.ETH) {
+        return { 
+          success: false, 
+          error: `Insufficient burn amount: ${ethers.formatUnits(burnedAmount, 18)} < 1 PFORK required`,
           verified: false 
         };
       }
