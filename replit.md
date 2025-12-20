@@ -84,14 +84,22 @@ npm run db:push
 
 The application supports two verification methods for N3 burns:
 
-### 1. Trusted Verifier (Current)
+### 1. Trusted Verifier (Current - Active)
 The backend verifier wallet is set as a trusted verifier on the FateRitual contract. This allows direct verification without a message bridge.
 
-### 2. Message Bridge (Optional)
-For decentralized verification, the `NeoMessageBridge.sol` contract can be deployed:
-- Uses multi-signature validator attestation or authorized relayers
-- The backend can submit verified messages to the bridge
-- FateRitual verifies burns through the bridge contract
+**How it works:**
+1. Backend receives N3 burn tx hash from frontend
+2. Backend queries N3 RPC to verify the burn (checks Transfer event to burn address)
+3. Backend submits verification directly to FateRitual contract
+4. FateRitual trusts the verifier wallet and records the burn
+
+**Status:** Working (logs show `Is trusted verifier: true`)
+
+### 2. Message Bridge (Optional - Not Deployed)
+For additional audit trail, the `NeoMessageBridge.sol` contract can be deployed:
+- Stores N3 transaction data on-chain for auditing via `N3TxRecord` struct
+- Authorized relayers can submit verified messages
+- Provides `getTxRecord()` for audit access
 
 **Setup for Message Bridge:**
 1. Deploy `contracts/NeoMessageBridge.sol` with threshold=1
@@ -99,8 +107,12 @@ For decentralized verification, the `NeoMessageBridge.sol` contract can be deplo
 3. Call `ritual.setMessageBridge(bridgeAddress)` to connect them
 
 **Admin Endpoints:**
-- `GET /api/verifier/status` - Check verifier configuration status
+- `GET /api/verifier/status` - Check verifier configuration (includes isReady flag)
 - `GET /api/admin/bridge-deploy-script` - Get deployment script for the bridge
+
+**Technical Notes:**
+- BurnVerifier includes `waitUntilReady()` to prevent race conditions during initialization
+- `getVerifierStatus()` returns: address, isTrustedVerifier, isAuthorizedRelayer, bridgeAddress, hasBridge, isReady
 
 ## Recent Changes
 - December 2024: Initial implementation
