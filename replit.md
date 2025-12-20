@@ -7,7 +7,7 @@ A cross-chain token burning ritual application where users burn PFORK (Pitchfork
 
 ### Frontend (React + Vite)
 - **Landing Page** (`/`) - Hero section with call-to-action
-- **Manifesto** (`/manifesto`) - Cypher-punk philosophy and tokenomics
+- **Lore** (`/lore`) - Cypher-punk philosophy, tokenomics, and the paradox of fire
 - **Mint Flow** (`/mint`) - Step-by-step ritual process
 - **Stats Dashboard** (`/stats`) - Real-time burn statistics
 
@@ -82,7 +82,7 @@ npm run db:push
 
 ## Recent Changes
 - December 2024: Initial implementation
-  - Manifesto page with tokenomics
+  - Lore page with tokenomics and paradox of fire philosophy
   - Stats dashboard with chain-specific burn tracking
   - NeoLine wallet integration
   - Backend API with PostgreSQL

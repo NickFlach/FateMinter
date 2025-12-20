@@ -1,9 +1,9 @@
 import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
-import { ArrowLeft, Flame, Skull, Anchor, Swords } from "lucide-react";
+import { ArrowLeft, Flame, Skull, Anchor, Swords, Sparkles } from "lucide-react";
 import { motion } from "framer-motion";
 
-export default function Manifesto() {
+export default function Lore() {
   return (
     <div className="min-h-screen bg-background text-foreground">
       {/* Header */}
@@ -29,21 +29,46 @@ export default function Manifesto() {
               <Flame className="w-10 h-10 text-primary" />
               <Skull className="w-8 h-8 text-primary" />
             </div>
-            <h1 className="text-5xl md:text-7xl font-display font-black tracking-tighter mb-4" data-testid="text-manifesto-title">
-              THE MANIFESTO
+            <h1 className="text-5xl md:text-7xl font-display font-black tracking-tighter mb-4" data-testid="text-lore-title">
+              THE LORE
             </h1>
             <p className="text-xl text-muted-foreground font-mono">
-              A Declaration of Digital Sovereignty
+              Chronicles of Digital Alchemy
             </p>
           </div>
 
-          {/* Manifesto Content */}
+          {/* Lore Content */}
           <article className="prose prose-invert prose-lg max-w-none space-y-12">
             
-            {/* Opening */}
+            {/* Opening Challenge */}
             <section className="border-l-2 border-primary pl-6">
               <p className="text-2xl font-display leading-relaxed text-foreground/90 italic">
-                "We do not ask permission. We do not seek approval. We burn what was, to forge what will be."
+                "Does fire truly destroy? Or does it merely transform — releasing what was bound, 
+                so that something new may rise from the ashes?"
+              </p>
+            </section>
+
+            {/* The Nature of Fire */}
+            <section>
+              <div className="flex items-center gap-3 mb-4">
+                <Sparkles className="w-6 h-6 text-primary" />
+                <h2 className="text-3xl font-display font-bold text-primary m-0">THE PARADOX OF FLAME</h2>
+              </div>
+              <p className="text-foreground/80 leading-relaxed">
+                Consider the seed that must crack open to grow. The caterpillar that dissolves entirely 
+                before becoming a butterfly. The star that must explode to scatter the elements of life 
+                across the cosmos. Destruction and creation are not opposites — they are the same force, 
+                viewed from different angles.
+              </p>
+              <p className="text-foreground/80 leading-relaxed">
+                When you burn a Pitchfork, you are not destroying value. You are <em>transmuting</em> it. 
+                The token ceases to exist in its old form, yes. But its essence — the conviction, the 
+                commitment, the proof of participation — these are not lost. They are <span className="text-primary font-bold">concentrated</span>.
+              </p>
+              <p className="text-foreground/80 leading-relaxed">
+                This is the secret the alchemists sought: not the transformation of lead into gold, 
+                but the transformation of the <em>self</em> through sacrifice. You cannot create something 
+                from nothing. But you can create something <em>new</em> from something you are willing to release.
               </p>
             </section>
 
@@ -82,19 +107,19 @@ export default function Manifesto() {
                 <ul className="space-y-3 text-foreground/80">
                   <li className="flex items-start gap-3">
                     <span className="text-green-400 font-mono">01.</span>
-                    <span>Burn 1 PFORK on <strong className="text-green-400">Neo N3</strong> — the origin chain, where the rebellion began</span>
+                    <span>Burn PFORK on <strong className="text-green-400">Neo N3</strong> — the origin chain, where the rebellion began</span>
                   </li>
                   <li className="flex items-start gap-3">
                     <span className="text-green-500 font-mono">02.</span>
-                    <span>Burn 1 PFORK on <strong className="text-green-500">Neo X</strong> — the bridge between worlds</span>
+                    <span>Burn PFORK on <strong className="text-green-500">Neo X</strong> — the bridge between worlds</span>
                   </li>
                   <li className="flex items-start gap-3">
                     <span className="text-purple-400 font-mono">03.</span>
-                    <span>Burn 1 PFORK on <strong className="text-purple-400">Ethereum</strong> — the empire we infiltrate</span>
+                    <span>Burn PFORK on <strong className="text-purple-400">Ethereum</strong> — the empire we infiltrate</span>
                   </li>
                   <li className="flex items-start gap-3">
                     <span className="text-yellow-400 font-mono">04.</span>
-                    <span>Pay the toll of <strong className="text-yellow-400">1 NEO</strong> — tribute to the treasury</span>
+                    <span>Pay the toll of <strong className="text-yellow-400">1 GAS</strong> — tribute to the treasury</span>
                   </li>
                   <li className="flex items-start gap-3">
                     <span className="text-white font-mono">05.</span>
@@ -102,17 +127,22 @@ export default function Manifesto() {
                   </li>
                 </ul>
               </div>
+              <p className="text-foreground/60 text-sm leading-relaxed">
+                The burn is final. Once committed to the flames, your tokens cannot return. 
+                This irreversibility is not a flaw — it is the point. True transformation requires 
+                letting go completely. If you could take it back, it would not be sacrifice.
+              </p>
             </section>
 
             {/* Tokenomics */}
             <section>
               <div className="flex items-center gap-3 mb-4">
                 <Swords className="w-6 h-6 text-primary" />
-                <h2 className="text-3xl font-display font-bold text-primary m-0">THE ECONOMICS OF DESTRUCTION</h2>
+                <h2 className="text-3xl font-display font-bold text-primary m-0">THE ECONOMICS OF TRANSMUTATION</h2>
               </div>
               
               <p className="text-foreground/80 leading-relaxed">
-                Every ritual destroys three Pitchforks forever. This is not inflation — this is <em>deflationary fire</em>.
+                Every ritual transmutes Pitchforks forever. This is not destruction — this is <em>concentration</em>.
               </p>
 
               <div className="grid md:grid-cols-3 gap-4 my-6">
@@ -132,15 +162,15 @@ export default function Manifesto() {
 
               <p className="text-foreground/80 leading-relaxed">
                 The mathematics are brutal and beautiful: <strong className="text-primary">N3's 9 million supply is the hard cap</strong>. 
-                Even if every Ethereum Pitchfork holder wanted in, only 9 million rituals can ever be completed. 
-                Many tokens are already lost — locked in NFTs on GhostMarket, sacrificed to testing, 
+                Even if every Ethereum Pitchfork holder wanted in, the number of possible rituals is finite. 
+                Many tokens are already beyond reach — locked in NFTs on GhostMarket, sacrificed to testing, 
                 scattered to the winds of early distribution.
               </p>
 
               <p className="text-foreground/80 leading-relaxed">
-                <strong className="text-white">FATE has no maximum supply</strong> — it is minted one at a time, 
-                only upon completion of the ritual. Its scarcity is enforced not by code alone, 
-                but by the finite nature of the Pitchforks that must be sacrificed to summon it.
+                <strong className="text-white">FATE has no maximum supply</strong> — it is minted upon completion of each ritual. 
+                Its scarcity is enforced not by arbitrary limits, but by the finite nature of the Pitchforks 
+                that must be sacrificed to summon it.
               </p>
             </section>
 
@@ -176,9 +206,9 @@ export default function Manifesto() {
                 <h2 className="text-3xl font-display font-bold text-primary m-0">AMOR FATI</h2>
               </div>
               <p className="text-foreground/80 leading-relaxed">
-                "Love of fate" — the ancient philosophy that transforms suffering into purpose, 
-                destruction into creation. FATE is not merely a token. It is proof that you 
-                understood the game, played it, and emerged transformed.
+                "Love of fate" — the ancient philosophy that embraces all of life, the joy and the suffering, 
+                as necessary parts of the whole. FATE is not merely a token. It is proof that you understood 
+                the paradox: that to gain, you must first be willing to lose.
               </p>
               <p className="text-foreground/80 leading-relaxed">
                 Within the <a 
@@ -197,8 +227,8 @@ export default function Manifesto() {
             {/* Closing */}
             <section className="border-t border-white/10 pt-12 mt-12">
               <p className="text-2xl font-display leading-relaxed text-center text-foreground/90 italic">
-                "Some will watch from the shore. Some will burn the ships and sail into the unknown. 
-                The choice, as always, is yours."
+                "The flame does not ask what it consumes. It only knows transformation. 
+                What rises from your ashes is up to you."
               </p>
               <p className="text-center text-primary font-mono mt-6">
                 — The Captain

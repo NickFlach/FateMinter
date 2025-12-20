@@ -56,9 +56,9 @@ export default function Landing() {
                 <ArrowRight className="ml-2 w-5 h-5" />
               </Button>
             </Link>
-            <Link href="/manifesto">
-              <Button size="lg" variant="outline" className="h-14 px-8 text-lg border-white/20 hover:bg-white/5" data-testid="button-manifesto">
-                READ MANIFESTO
+            <Link href="/lore">
+              <Button size="lg" variant="outline" className="h-14 px-8 text-lg border-white/20 hover:bg-white/5" data-testid="button-lore">
+                READ THE LORE
               </Button>
             </Link>
           </div>
