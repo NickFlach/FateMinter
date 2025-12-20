@@ -106,21 +106,121 @@ export default function MintFlow() {
     }
   };
 
+  // Request consent signature from EVM wallet using canonical backend message
+  const requestConsentSignature = async (action: "N3_BURN" | "ETH_BURN" | "N3_TOLL", txHash: string): Promise<string | null> => {
+    try {
+      if (!(window as any).ethereum || !evmAddress) {
+        toast({ 
+          title: "Wallet Not Connected", 
+          description: "Please connect your MetaMask wallet first.",
+          variant: "destructive"
+        });
+        return null;
+      }
+
+      // Fetch canonical consent message from backend (includes nonce)
+      const messageResponse = await fetch("/api/verifier/consent-message", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          participant: evmAddress,
+          action,
+          txHash
+        })
+      });
+
+      if (!messageResponse.ok) {
+        const error = await messageResponse.json();
+        toast({ 
+          title: "Failed to Generate Message", 
+          description: error.error || "Could not generate consent message.",
+          variant: "destructive"
+        });
+        return null;
+      }
+
+      const { message } = await messageResponse.json();
+
+      // Request signature from wallet
+      const provider = new BrowserProvider((window as any).ethereum);
+      const signer = await provider.getSigner();
+      const signature = await signer.signMessage(message);
+      
+      return signature;
+    } catch (error: any) {
+      toast({ 
+        title: "Signature Rejected", 
+        description: "You must sign the consent message to verify your burn.",
+        variant: "destructive"
+      });
+      return null;
+    }
+  };
+
   // Actions
   const handleN3Burn = async (manualHash?: string) => {
-    if (manualHash) {
-      setTxHashes(prev => ({ ...prev, N3_BURN: manualHash }));
-      toast({ 
-        title: "N3 Burn Hash Recorded", 
-        description: "Your N3 burn will be verified by the ritual verifier." 
-      });
-      advanceStep();
-    } else {
+    if (!manualHash) {
       toast({ 
         title: "Manual Verification Required", 
         description: "Burn PFORK on N3 using NeoLine, then paste the transaction hash below.",
         variant: "destructive"
       });
+      return;
+    }
+
+    if (!evmAddress) {
+      toast({ 
+        title: "Wallet Not Connected", 
+        description: "Please connect your MetaMask wallet to submit verification.",
+        variant: "destructive"
+      });
+      return;
+    }
+
+    setIsProcessing(true);
+    try {
+      // Request consent signature
+      const signature = await requestConsentSignature("N3_BURN", manualHash);
+      if (!signature) {
+        setIsProcessing(false);
+        return;
+      }
+
+      // Submit for verification
+      const response = await fetch("/api/verifier/n3-burn", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          participant: evmAddress,
+          txHash: manualHash,
+          consentSignature: signature
+        })
+      });
+
+      const result = await response.json();
+
+      if (result.success) {
+        setTxHashes(prev => ({ ...prev, N3_BURN: manualHash }));
+        toast({ 
+          title: "N3 Burn Verified!", 
+          description: "Your N3 burn has been verified and recorded on-chain." 
+        });
+        advanceStep();
+      } else {
+        toast({ 
+          title: "Verification Failed", 
+          description: result.error || "Failed to verify N3 burn.",
+          variant: "destructive"
+        });
+      }
+    } catch (error: any) {
+      toast({ 
+        title: "Error", 
+        description: error.message || "Failed to verify burn.",
+        variant: "destructive"
+      });
+    } finally {
+      setIsProcessing(false);
     }
   };
 
@@ -291,10 +391,14 @@ export default function MintFlow() {
                 </div>
              </div>
 
-             {!n3Address && (
+             {(!n3Address || !evmAddress) && (
                 <div className="p-4 bg-yellow-500/10 border border-yellow-500/30 rounded-md mb-4">
                     <p className="text-sm text-yellow-400">
-                        Connect your NeoLine wallet above first. Your N3 address must be linked to verify the burn.
+                        {!n3Address && !evmAddress 
+                          ? "Connect both NeoLine and MetaMask wallets above first."
+                          : !n3Address 
+                            ? "Connect your NeoLine wallet above first. Your N3 address must be linked to verify the burn."
+                            : "Connect your MetaMask wallet above. A signature is required to verify the burn."}
                     </p>
                 </div>
              )}
@@ -335,10 +439,10 @@ export default function MintFlow() {
                             if (val) handleN3Burn(val);
                         }}
                         className="border-primary/50 text-primary"
-                        disabled={!n3Address}
+                        disabled={!n3Address || !evmAddress || isProcessing}
                         data-testid="button-verify-n3"
                     >
-                        Submit
+                        {isProcessing ? "Verifying..." : "Submit"}
                     </Button>
                 </div>
                 <p className="text-xs text-muted-foreground text-center">
@@ -460,22 +564,61 @@ export default function MintFlow() {
                     />
                     <Button 
                         variant="outline" 
-                        onClick={() => {
+                        onClick={async () => {
                             const val = (document.getElementById("eth-hash") as HTMLInputElement).value;
-                            if (val) {
-                                setTxHashes(prev => ({ ...prev, ETH_BURN: val }));
-                                toast({ 
-                                    title: "ETH Burn Hash Recorded", 
-                                    description: "Your ETH burn will be verified by the ritual verifier." 
+                            if (!val) return;
+                            
+                            setIsProcessing(true);
+                            try {
+                                // Request consent signature
+                                const signature = await requestConsentSignature("ETH_BURN", val);
+                                if (!signature) {
+                                    setIsProcessing(false);
+                                    return;
+                                }
+
+                                // Submit for verification
+                                const response = await fetch("/api/verifier/eth-burn", {
+                                    method: "POST",
+                                    headers: { "Content-Type": "application/json" },
+                                    body: JSON.stringify({
+                                        participant: evmAddress,
+                                        txHash: val,
+                                        consentSignature: signature
+                                    })
                                 });
-                                advanceStep();
+
+                                const result = await response.json();
+
+                                if (result.success) {
+                                    setTxHashes(prev => ({ ...prev, ETH_BURN: val }));
+                                    toast({ 
+                                        title: "ETH Burn Verified!", 
+                                        description: "Your Ethereum burn has been verified and recorded on-chain." 
+                                    });
+                                    advanceStep();
+                                } else {
+                                    toast({ 
+                                        title: "Verification Failed", 
+                                        description: result.error || "Failed to verify ETH burn.",
+                                        variant: "destructive"
+                                    });
+                                }
+                            } catch (error: any) {
+                                toast({ 
+                                    title: "Error", 
+                                    description: error.message || "Failed to verify burn.",
+                                    variant: "destructive"
+                                });
+                            } finally {
+                                setIsProcessing(false);
                             }
                         }}
                         className="border-purple-500/50 text-purple-400"
-                        disabled={!evmAddress}
+                        disabled={!evmAddress || isProcessing}
                         data-testid="button-verify-eth"
                     >
-                        Submit
+                        {isProcessing ? "Verifying..." : "Submit"}
                     </Button>
                 </div>
                 <p className="text-xs text-muted-foreground text-center">
