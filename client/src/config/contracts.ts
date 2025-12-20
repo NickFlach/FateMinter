@@ -4,18 +4,11 @@ export const CONTRACT_CONFIG = {
   PITCHFORK_NEOX: "0x216490C8E6b33b4d8A2390dADcf9f433E30da60F", // Neo X EVM Address
   PITCHFORK_ETH: "0x536d98Ad83F7d0230B9384e606208802ECD728FE", // Ethereum Address
   
-  // FATE Token - To be deployed
-  FATE_NEOX: "", // Set after deployment
+  // FATE Token - DEPLOYED on Neo X
+  FATE_NEOX: "0xA2f7A50CBc790fA29b5C69Da097fb3Eb9b3AdFCA",
   
-  // FateRitual Contract - To be deployed  
-  RITUAL_NEOX: "", // Set after deployment
-  
-  // Treasury for 1 NEO payment - To be set on deployment
-  TREASURY_NEOX: "", // Set after deployment
-  TREASURY_N3: "", // Set after deployment
-  
-  // Neo X Message Bridge
-  MESSAGE_BRIDGE_NEOX: "", // Set when bridge is configured
+  // FateRitual Contract - DEPLOYED on Neo X
+  RITUAL_NEOX: "0xE59a9C79b49139F8ad8f005d752F065EA1BE9cC0",
 };
 
 // Supply Information

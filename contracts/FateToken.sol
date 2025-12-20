@@ -7,65 +7,68 @@ import "@openzeppelin/contracts/access/Ownable.sol";
 /**
  * @title Amor Fati (FATE) Token
  * @notice ERC20 token minted upon completion of the Pitchfork burning ritual
- * @dev No maximum supply - tokens are minted 1:1 upon ritual completion
- * 
- * The FATE token represents proof of passage through the cross-chain burning ritual.
- * Each FATE requires burning Pitchforks on three chains (N3, Neo X, Ethereum) plus
- * a 1 NEO toll payment. Supply is naturally limited by N3's 9M PFORK supply.
- * 
- * Deployed on Neo X Mainnet.
+ * @dev Unlimited supply; minting is restricted to an authorized ritual contract.
  */
 contract FateToken is ERC20, Ownable {
     /// @notice The ritual contract authorized to mint FATE
     address public ritualContract;
-    
-    /// @notice Total number of rituals completed (FATE minted)
-    uint256 public ritualsCompleted;
 
-    /// @notice Emitted when a new FATE is forged
-    event FateForged(address indexed recipient, uint256 indexed ritualNumber);
-    
-    /// @notice Emitted when ritual contract is updated
+    /// @notice If true, ritualContract can no longer be changed
+    bool public ritualLocked;
+
+    /// @notice Total number of mints performed by the ritual contract
+    uint256 public mints;
+
+    event FateForged(address indexed recipient, uint256 indexed mintNumber);
     event RitualContractUpdated(address indexed oldContract, address indexed newContract);
+    event RitualContractLocked(address indexed ritualContract);
 
     error OnlyRitualContract();
     error ZeroAddress();
+    error RitualLocked();
 
     modifier onlyRitual() {
         if (msg.sender != ritualContract) revert OnlyRitualContract();
         _;
     }
 
-    constructor() ERC20("Amor Fati", "FATE") Ownable(msg.sender) {}
-
-    /**
-     * @notice Set the ritual contract address that can mint FATE
-     * @param _ritualContract Address of the FateRitual contract
-     */
-    function setRitualContract(address _ritualContract) external onlyOwner {
+    constructor(address _ritualContract) ERC20("Amor Fati", "FATE") Ownable(msg.sender) {
         if (_ritualContract == address(0)) revert ZeroAddress();
-        address oldContract = ritualContract;
         ritualContract = _ritualContract;
-        emit RitualContractUpdated(oldContract, _ritualContract);
+        emit RitualContractUpdated(address(0), _ritualContract);
     }
 
     /**
-     * @notice Mint 1 FATE to the recipient upon ritual completion
-     * @param recipient Address to receive the FATE token
-     * @dev Can only be called by the authorized ritual contract
+     * @notice Update the ritual contract (owner-only) unless locked.
+     * @dev Consider using a timelock/multisig for owner in production.
+     */
+    function setRitualContract(address _ritualContract) external onlyOwner {
+        if (ritualLocked) revert RitualLocked();
+        if (_ritualContract == address(0)) revert ZeroAddress();
+
+        address old = ritualContract;
+        ritualContract = _ritualContract;
+        emit RitualContractUpdated(old, _ritualContract);
+    }
+
+    /**
+     * @notice Permanently lock the ritual contract address.
+     * @dev Irreversible. Do this once you're confident deployment is correct.
+     */
+    function lockRitualContract() external onlyOwner {
+        if (ritualLocked) revert RitualLocked();
+        ritualLocked = true;
+        emit RitualContractLocked(ritualContract);
+    }
+
+    /**
+     * @notice Mint 1 FATE to the recipient upon ritual completion.
+     * @dev Only callable by the authorized ritual contract.
      */
     function forge(address recipient) external onlyRitual {
         if (recipient == address(0)) revert ZeroAddress();
-        ritualsCompleted++;
-        _mint(recipient, 1 * 10**decimals());
-        emit FateForged(recipient, ritualsCompleted);
-    }
-
-    /**
-     * @notice Get the number of decimals for the token
-     * @return Number of decimals (18)
-     */
-    function decimals() public pure override returns (uint8) {
-        return 18;
+        mints += 1;
+        _mint(recipient, 1 ether); // 1 * 10^18
+        emit FateForged(recipient, mints);
     }
 }

@@ -230,6 +230,38 @@ export default function Stats() {
           <Card className="bg-card/30 border-white/10 backdrop-blur-sm mb-12">
             <CardContent className="p-6 space-y-4">
               <div className="grid gap-4">
+                {/* FATE Contracts */}
+                <div className="flex flex-col md:flex-row md:items-center gap-2 md:gap-4 p-4 bg-primary/10 rounded-lg border border-primary/30">
+                  <span className="text-sm text-primary font-medium w-24">FATE Token</span>
+                  <code className="text-xs font-mono text-muted-foreground break-all flex-1" data-testid="text-fate-address">
+                    {CONTRACT_CONFIG.FATE_NEOX}
+                  </code>
+                  <a 
+                    href={`${EXPLORER_URLS.NEOX_ADDRESS}${CONTRACT_CONFIG.FATE_NEOX}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-xs text-primary hover:underline"
+                  >
+                    View
+                  </a>
+                </div>
+                
+                <div className="flex flex-col md:flex-row md:items-center gap-2 md:gap-4 p-4 bg-primary/10 rounded-lg border border-primary/30">
+                  <span className="text-sm text-primary font-medium w-24">FateRitual</span>
+                  <code className="text-xs font-mono text-muted-foreground break-all flex-1" data-testid="text-ritual-address">
+                    {CONTRACT_CONFIG.RITUAL_NEOX}
+                  </code>
+                  <a 
+                    href={`${EXPLORER_URLS.NEOX_ADDRESS}${CONTRACT_CONFIG.RITUAL_NEOX}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-xs text-primary hover:underline"
+                  >
+                    View
+                  </a>
+                </div>
+              
+                {/* PFORK Contracts */}
                 <div className="flex flex-col md:flex-row md:items-center gap-2 md:gap-4 p-4 bg-green-500/5 rounded-lg border border-green-500/20">
                   <span className="text-sm text-green-400 font-medium w-24">PFORK N3</span>
                   <code className="text-xs font-mono text-muted-foreground break-all flex-1" data-testid="text-pfork-n3-address">

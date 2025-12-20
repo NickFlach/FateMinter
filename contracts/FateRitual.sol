@@ -3,21 +3,28 @@ pragma solidity ^0.8.20;
 
 import "@openzeppelin/contracts/access/Ownable.sol";
 import "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
-import "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
+import "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
 import "@openzeppelin/contracts/token/ERC20/extensions/ERC20Burnable.sol";
 
 /**
- * @title Fate Ritual Contract
+ * @title Fate Ritual Contract (Audited Revision)
  * @notice Orchestrates the cross-chain Pitchfork burning ritual and FATE minting
  * @dev Deployed on Neo X Mainnet
- * 
- * The ritual requires:
- * 1. Burning 1 PFORK on Neo N3 (verified via Message Bridge)
- * 2. Burning 1 PFORK on Neo X (direct contract call)
- * 3. Burning 1 PFORK on Ethereum (verified via oracle/bridge)
- * 4. Paying 1 NEO toll to treasury (N3 or Neo X)
- * 
- * Upon completion, 1 FATE is minted to the participant.
+ *
+ * Ritual requirements per mint:
+ * 1) Burn 1 PFORK on Neo N3 (verified via Message Bridge OR trusted verifier)
+ * 2) Burn 1 PFORK on Neo X (direct burnFrom caller)
+ * 3) Burn 1 PFORK on Ethereum (verified via trusted verifier)
+ * 4) Pay 1 NEO toll to treasury (on Neo X via msg.value OR verified N3 payment)
+ *
+ * Security notes / changes vs original:
+ * - Enforces EXACT toll amount on Neo X
+ * - Removes 18-decimal assumption: PFORK burn amount is immutable constructor arg
+ * - Namespaces tx hashes by chain to prevent cross-domain replay/collision
+ * - Adds pause circuit breaker
+ * - Adds participant-consent gating via EIP-191 signature for off-chain verifications
+ * - Tracks tolls as AMOUNT (not count); also tracks count separately
  */
 
 interface IFateToken {
@@ -29,25 +36,41 @@ interface IMessageBridge {
 }
 
 contract FateRitual is Ownable, ReentrancyGuard {
-    /// @notice The FATE token contract
-    IFateToken public fateToken;
-    
-    /// @notice Treasury address for NEO toll payments
+    using ECDSA for bytes32;
+    using MessageHashUtils for bytes32;
+
+    // =========================
+    // Config / Params
+    // =========================
+
+    IFateToken public immutable fateToken;
+    ERC20Burnable public immutable pforkNeoX;
+
+    /// @notice Treasury address for toll payments
     address public treasury;
-    
-    /// @notice PFORK token on Neo X
-    ERC20Burnable public pforkNeoX;
-    
-    /// @notice Message Bridge for cross-chain verification
+
+    /// @notice Message bridge for N3 -> Neo X verification (optional)
     IMessageBridge public messageBridge;
-    
-    /// @notice Required toll in NEO (wei representation)
-    uint256 public constant TOLL_AMOUNT = 1 ether; // 1 NEO = 1e18 wei
-    
-    /// @notice Trusted verifier addresses for off-chain burn proofs
+
+    /// @notice Required toll in native token (NEO on Neo X). Neo X uses 18 decimals.
+    uint256 public constant TOLL_AMOUNT = 1 ether;
+
+    /// @notice Amount of PFORK to burn on Neo X (configured; avoids decimals assumption)
+    uint256 public immutable PFORK_BURN_AMOUNT;
+
+    /// @notice Pause flag for emergency response
+    bool public paused;
+
+    /// @notice Trusted verifier addresses for off-chain burn/payment attestations (e.g., Ethereum burns, N3 toll)
     mapping(address => bool) public trustedVerifiers;
 
-    /// @notice Ritual state for each participant
+    /// @notice Per-participant nonces to prevent signature replay across multiple ritual actions
+    mapping(address => uint256) public nonces;
+
+    // =========================
+    // Ritual State
+    // =========================
+
     struct RitualState {
         bool n3Burned;
         bool neoXBurned;
@@ -56,71 +79,104 @@ contract FateRitual is Ownable, ReentrancyGuard {
         bool completed;
         bytes32 n3TxHash;
         bytes32 ethTxHash;
+        bytes32 n3TollTxHash;
     }
-    
-    /// @notice Mapping of participant address to their ritual state
-    mapping(address => RitualState) public rituals;
-    
-    /// @notice Track used transaction hashes to prevent replay
-    mapping(bytes32 => bool) public usedTxHashes;
 
-    /// @notice Statistics
+    mapping(address => RitualState) public rituals;
+
+    /// @notice Track used unique tx proofs to prevent replay
+    mapping(bytes32 => bool) public usedProofIds;
+
+    // =========================
+    // Stats
+    // =========================
+
     uint256 public totalN3Burns;
     uint256 public totalNeoXBurns;
     uint256 public totalEthBurns;
-    uint256 public totalTollsCollected;
+
+    /// @notice Count of toll payments recorded (both Neo X and N3 verified)
+    uint256 public totalTollPayments;
+
+    /// @notice Total toll AMOUNT collected on Neo X (native transfers)
+    uint256 public totalTollsCollectedAmount;
+
     uint256 public totalRitualsCompleted;
 
+    // =========================
     // Events
-    event N3BurnVerified(address indexed participant, bytes32 txHash);
+    // =========================
+
+    event N3BurnVerified(address indexed participant, bytes32 n3TxHash, bytes32 proofId);
     event NeoXBurnExecuted(address indexed participant, uint256 amount);
-    event EthBurnVerified(address indexed participant, bytes32 txHash);
-    event TollPaid(address indexed participant, uint256 amount);
+    event EthBurnVerified(address indexed participant, bytes32 ethTxHash, bytes32 proofId);
+
+    event TollPaidNeoX(address indexed participant, uint256 amount);
+    event TollPaidN3Verified(address indexed participant, bytes32 n3TxHash, bytes32 proofId);
+
     event RitualCompleted(address indexed participant, uint256 ritualNumber);
+
     event TreasuryUpdated(address indexed oldTreasury, address indexed newTreasury);
     event VerifierUpdated(address indexed verifier, bool trusted);
+    event MessageBridgeUpdated(address indexed bridge);
+    event Paused(bool paused);
 
+    // =========================
     // Errors
+    // =========================
+
     error AlreadyBurned();
     error AlreadyPaid();
     error AlreadyCompleted();
-    error TxHashUsed();
+    error ProofUsed();
     error InvalidProof();
-    error InsufficientToll();
-    error RitualIncomplete();
+    error InvalidSignature();
+    error WrongTollAmount();
     error TransferFailed();
     error ZeroAddress();
     error NotTrustedVerifier();
+    error PausedError();
+
+    // =========================
+    // Modifiers
+    // =========================
+
+    modifier whenNotPaused() {
+        if (paused) revert PausedError();
+        _;
+    }
+
+    // =========================
+    // Constructor
+    // =========================
 
     constructor(
         address _fateToken,
         address _treasury,
-        address _pforkNeoX
+        address _pforkNeoX,
+        uint256 _pforkBurnAmount
     ) Ownable(msg.sender) {
         if (_fateToken == address(0) || _treasury == address(0) || _pforkNeoX == address(0)) {
             revert ZeroAddress();
         }
+        if (_pforkBurnAmount == 0) revert InvalidProof(); // reuse error to avoid new one; amount must be >0
+
         fateToken = IFateToken(_fateToken);
         treasury = _treasury;
         pforkNeoX = ERC20Burnable(_pforkNeoX);
+        PFORK_BURN_AMOUNT = _pforkBurnAmount;
     }
 
-    // ============ Verifier Management ============
+    // =========================
+    // Admin
+    // =========================
 
-    /**
-     * @notice Add or remove a trusted verifier
-     * @param verifier Address of the verifier
-     * @param trusted Whether the verifier is trusted
-     */
     function setTrustedVerifier(address verifier, bool trusted) external onlyOwner {
+        if (verifier == address(0)) revert ZeroAddress();
         trustedVerifiers[verifier] = trusted;
         emit VerifierUpdated(verifier, trusted);
     }
 
-    /**
-     * @notice Update the treasury address
-     * @param _treasury New treasury address
-     */
     function setTreasury(address _treasury) external onlyOwner {
         if (_treasury == address(0)) revert ZeroAddress();
         address oldTreasury = treasury;
@@ -128,208 +184,295 @@ contract FateRitual is Ownable, ReentrancyGuard {
         emit TreasuryUpdated(oldTreasury, _treasury);
     }
 
-    /**
-     * @notice Set the Message Bridge contract
-     * @param _bridge Address of the Message Bridge
-     */
     function setMessageBridge(address _bridge) external onlyOwner {
+        // allow disabling by setting to 0
         messageBridge = IMessageBridge(_bridge);
+        emit MessageBridgeUpdated(_bridge);
     }
 
-    // ============ Burn Verification ============
+    function setPaused(bool _paused) external onlyOwner {
+        paused = _paused;
+        emit Paused(_paused);
+    }
+
+    // =========================
+    // Participant Consent (Signatures)
+    // =========================
+    /**
+     * @notice Message that participant signs to authorize an off-chain proof submission on their behalf.
+     * @dev We include:
+     *  - contract address
+     *  - participant
+     *  - action string
+     *  - tx hash
+     *  - current nonce
+     * This prevents:
+     *  - verifier griefing (no consent)
+     *  - replay across contracts/chains
+     *  - replay across multiple actions
+     */
+    function _consentDigest(
+        address participant,
+        string memory action,
+        bytes32 txHash
+    ) internal view returns (bytes32) {
+        return keccak256(
+            abi.encodePacked(
+                "FateRitualConsent:",
+                address(this),
+                participant,
+                action,
+                txHash,
+                nonces[participant]
+            )
+        ).toEthSignedMessageHash();
+    }
+
+    function _requireConsent(
+        address participant,
+        string memory action,
+        bytes32 txHash,
+        bytes calldata participantSig
+    ) internal {
+        bytes32 digest = _consentDigest(participant, action, txHash);
+        address recovered = digest.recover(participantSig);
+        if (recovered != participant) revert InvalidSignature();
+        // Consume nonce (one-time consent for this exact action)
+        nonces[participant] += 1;
+    }
+
+    // =========================
+    // Proof Namespacing
+    // =========================
+
+    function _proofId(string memory domain, bytes32 txHash) internal pure returns (bytes32) {
+        // domain examples: "N3_BURN", "ETH_BURN", "N3_TOLL"
+        return keccak256(abi.encodePacked(domain, txHash));
+    }
+
+    function _useProof(bytes32 proofId) internal {
+        if (usedProofIds[proofId]) revert ProofUsed();
+        usedProofIds[proofId] = true;
+    }
+
+    // =========================
+    // Burn Verification: Neo N3
+    // =========================
 
     /**
-     * @notice Verify and record N3 PFORK burn (called by trusted verifier or via bridge)
-     * @param participant Address of the ritual participant
-     * @param n3TxHash Transaction hash of the N3 burn
-     * @param proof Proof data from Message Bridge (if using bridge verification)
+     * @notice Verify and record N3 PFORK burn.
+     * @dev Must be submitted by a trusted verifier OR validated via messageBridge.
+     *      Additionally requires participant consent signature to prevent griefing.
+     *
+     * @param participant Ritual participant
+     * @param n3TxHash N3 burn transaction hash (as bytes32)
+     * @param proof Optional bridge proof bytes if using messageBridge
+     * @param participantSig Participant signature authorizing this submission
      */
     function verifyN3Burn(
         address participant,
         bytes32 n3TxHash,
-        bytes calldata proof
-    ) external {
+        bytes calldata proof,
+        bytes calldata participantSig
+    ) external whenNotPaused {
+        if (participant == address(0)) revert ZeroAddress();
+
         RitualState storage state = rituals[participant];
-        
         if (state.n3Burned) revert AlreadyBurned();
-        if (usedTxHashes[n3TxHash]) revert TxHashUsed();
-        
+        if (state.completed) revert AlreadyCompleted();
+
+        bytes32 pid = _proofId("N3_BURN", n3TxHash);
+        _useProof(pid);
+
+        _requireConsent(participant, "N3_BURN", n3TxHash, participantSig);
+
         // Verify via trusted verifier or message bridge
         if (!trustedVerifiers[msg.sender]) {
-            if (address(messageBridge) != address(0)) {
-                if (!messageBridge.verifyN3Message(n3TxHash, proof)) {
-                    revert InvalidProof();
-                }
-            } else {
-                revert NotTrustedVerifier();
-            }
+            if (address(messageBridge) == address(0)) revert NotTrustedVerifier();
+            bool ok = messageBridge.verifyN3Message(n3TxHash, proof);
+            if (!ok) revert InvalidProof();
         }
-        
+
         state.n3Burned = true;
         state.n3TxHash = n3TxHash;
-        usedTxHashes[n3TxHash] = true;
-        totalN3Burns++;
-        
-        emit N3BurnVerified(participant, n3TxHash);
+        totalN3Burns += 1;
+
+        emit N3BurnVerified(participant, n3TxHash, pid);
         _checkAndComplete(participant);
     }
 
+    // =========================
+    // Burn Execution: Neo X
+    // =========================
+
     /**
-     * @notice Burn PFORK on Neo X (direct call)
-     * @dev Requires approval of PFORK tokens to this contract
+     * @notice Burn PFORK on Neo X (direct call).
+     * @dev Requires prior allowance to this contract for PFORK_BURN_AMOUNT.
      */
-    function burnNeoX() external nonReentrant {
+    function burnNeoX() external nonReentrant whenNotPaused {
         RitualState storage state = rituals[msg.sender];
-        
+
         if (state.neoXBurned) revert AlreadyBurned();
-        
-        // Burn 1 PFORK (assuming 18 decimals)
-        uint256 burnAmount = 1 * 10**18;
-        pforkNeoX.burnFrom(msg.sender, burnAmount);
-        
+        if (state.completed) revert AlreadyCompleted();
+
+        pforkNeoX.burnFrom(msg.sender, PFORK_BURN_AMOUNT);
+
         state.neoXBurned = true;
-        totalNeoXBurns++;
-        
-        emit NeoXBurnExecuted(msg.sender, burnAmount);
+        totalNeoXBurns += 1;
+
+        emit NeoXBurnExecuted(msg.sender, PFORK_BURN_AMOUNT);
         _checkAndComplete(msg.sender);
     }
 
+    // =========================
+    // Burn Verification: Ethereum
+    // =========================
+
     /**
-     * @notice Verify and record Ethereum PFORK burn
-     * @param participant Address of the ritual participant
-     * @param ethTxHash Transaction hash of the Ethereum burn
+     * @notice Verify and record Ethereum PFORK burn.
+     * @dev Must be submitted by a trusted verifier and requires participant consent signature.
      */
     function verifyEthBurn(
         address participant,
-        bytes32 ethTxHash
-    ) external {
+        bytes32 ethTxHash,
+        bytes calldata participantSig
+    ) external whenNotPaused {
         if (!trustedVerifiers[msg.sender]) revert NotTrustedVerifier();
-        
+        if (participant == address(0)) revert ZeroAddress();
+
         RitualState storage state = rituals[participant];
-        
+
         if (state.ethBurned) revert AlreadyBurned();
-        if (usedTxHashes[ethTxHash]) revert TxHashUsed();
-        
+        if (state.completed) revert AlreadyCompleted();
+
+        bytes32 pid = _proofId("ETH_BURN", ethTxHash);
+        _useProof(pid);
+
+        _requireConsent(participant, "ETH_BURN", ethTxHash, participantSig);
+
         state.ethBurned = true;
         state.ethTxHash = ethTxHash;
-        usedTxHashes[ethTxHash] = true;
-        totalEthBurns++;
-        
-        emit EthBurnVerified(participant, ethTxHash);
+        totalEthBurns += 1;
+
+        emit EthBurnVerified(participant, ethTxHash, pid);
         _checkAndComplete(participant);
     }
 
-    // ============ Toll Payment ============
+    // =========================
+    // Toll Payment: Neo X (Native)
+    // =========================
 
     /**
-     * @notice Pay the 1 NEO toll (on Neo X)
-     * @dev NEO is the native token on Neo X, send via msg.value
+     * @notice Pay the 1 NEO toll on Neo X.
+     * @dev Enforces exact toll to prevent accidental overpayment.
      */
-    function payToll() external payable nonReentrant {
+    function payToll() external payable nonReentrant whenNotPaused {
         RitualState storage state = rituals[msg.sender];
-        
+
         if (state.tollPaid) revert AlreadyPaid();
-        if (msg.value < TOLL_AMOUNT) revert InsufficientToll();
-        
-        // Transfer to treasury
+        if (state.completed) revert AlreadyCompleted();
+        if (msg.value != TOLL_AMOUNT) revert WrongTollAmount();
+
         (bool success, ) = treasury.call{value: msg.value}("");
         if (!success) revert TransferFailed();
-        
+
         state.tollPaid = true;
-        totalTollsCollected++;
-        
-        emit TollPaid(msg.sender, msg.value);
+        totalTollPayments += 1;
+        totalTollsCollectedAmount += msg.value;
+
+        emit TollPaidNeoX(msg.sender, msg.value);
         _checkAndComplete(msg.sender);
     }
 
+    // =========================
+    // Toll Payment: Neo N3 (Verified)
+    // =========================
+
     /**
-     * @notice Record N3 toll payment (verified by trusted verifier)
-     * @param participant Address of the participant
-     * @param n3TxHash Transaction hash of the N3 payment
+     * @notice Record N3 toll payment (verified off-chain by trusted verifier).
+     * @dev Requires participant consent signature. Proof assumes verifier has confirmed amount == 1 NEO.
      */
     function verifyN3TollPayment(
         address participant,
-        bytes32 n3TxHash
-    ) external {
+        bytes32 n3TxHash,
+        bytes calldata participantSig
+    ) external whenNotPaused {
         if (!trustedVerifiers[msg.sender]) revert NotTrustedVerifier();
-        
+        if (participant == address(0)) revert ZeroAddress();
+
         RitualState storage state = rituals[participant];
-        
+
         if (state.tollPaid) revert AlreadyPaid();
-        if (usedTxHashes[n3TxHash]) revert TxHashUsed();
-        
+        if (state.completed) revert AlreadyCompleted();
+
+        bytes32 pid = _proofId("N3_TOLL", n3TxHash);
+        _useProof(pid);
+
+        _requireConsent(participant, "N3_TOLL", n3TxHash, participantSig);
+
         state.tollPaid = true;
-        usedTxHashes[n3TxHash] = true;
-        totalTollsCollected++;
-        
-        emit TollPaid(participant, TOLL_AMOUNT);
+        state.n3TollTxHash = n3TxHash;
+        totalTollPayments += 1;
+
+        emit TollPaidN3Verified(participant, n3TxHash, pid);
         _checkAndComplete(participant);
     }
 
-    // ============ Internal Functions ============
+    // =========================
+    // Completion
+    // =========================
 
-    /**
-     * @notice Check if all requirements are met and complete the ritual
-     * @param participant Address of the participant
-     */
     function _checkAndComplete(address participant) internal {
         RitualState storage state = rituals[participant];
-        
         if (state.completed) return;
-        
-        // Check all requirements
+
         if (state.n3Burned && state.neoXBurned && state.ethBurned && state.tollPaid) {
             state.completed = true;
-            totalRitualsCompleted++;
-            
-            // Mint FATE
+            totalRitualsCompleted += 1;
+
+            // Mint FATE (assumes FateToken enforces its own mint permissions)
             fateToken.forge(participant);
-            
+
             emit RitualCompleted(participant, totalRitualsCompleted);
         }
     }
 
-    // ============ View Functions ============
+    // =========================
+    // Views
+    // =========================
 
-    /**
-     * @notice Get the ritual state for a participant
-     * @param participant Address to check
-     * @return RitualState struct with current progress
-     */
     function getRitualState(address participant) external view returns (RitualState memory) {
         return rituals[participant];
     }
 
-    /**
-     * @notice Check if a participant has completed the ritual
-     * @param participant Address to check
-     * @return True if ritual is complete
-     */
     function isRitualComplete(address participant) external view returns (bool) {
         return rituals[participant].completed;
     }
 
-    /**
-     * @notice Get global statistics
-     * @return n3Burns Total N3 burns verified
-     * @return neoXBurns Total Neo X burns executed
-     * @return ethBurns Total Ethereum burns verified
-     * @return tolls Total tolls collected
-     * @return completed Total rituals completed
-     */
     function getStats() external view returns (
         uint256 n3Burns,
         uint256 neoXBurns,
         uint256 ethBurns,
-        uint256 tolls,
+        uint256 tollPayments,
+        uint256 tollAmountCollected,
         uint256 completed
     ) {
         return (
             totalN3Burns,
             totalNeoXBurns,
             totalEthBurns,
-            totalTollsCollected,
+            totalTollPayments,
+            totalTollsCollectedAmount,
             totalRitualsCompleted
         );
+    }
+
+    // =========================
+    // Receive / Fallback
+    // =========================
+
+    receive() external payable {
+        // Prevent accidental sends; require explicit payToll().
+        revert WrongTollAmount();
     }
 }
