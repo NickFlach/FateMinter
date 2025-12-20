@@ -278,23 +278,56 @@ export default function MintFlow() {
                 </div>
              </div>
              
+             <div className="p-4 bg-destructive/10 border border-destructive/30 rounded-md mb-4">
+                <div className="flex items-start gap-2">
+                    <Flame className="w-5 h-5 text-destructive shrink-0 mt-0.5" />
+                    <div>
+                        <p className="text-sm font-semibold text-destructive mb-1">Irreversible Action</p>
+                        <p className="text-xs text-destructive/80">
+                            Burning PFORK tokens is permanent and cannot be undone. The tokens will be destroyed forever. 
+                            Make sure you understand this before proceeding.
+                        </p>
+                    </div>
+                </div>
+             </div>
+
+             {!n3Address && (
+                <div className="p-4 bg-yellow-500/10 border border-yellow-500/30 rounded-md mb-4">
+                    <p className="text-sm text-yellow-400">
+                        Connect your NeoLine wallet above first. Your N3 address must be linked to verify the burn.
+                    </p>
+                </div>
+             )}
+             
              <div className="p-4 bg-primary/5 border border-primary/20 rounded-md mb-4">
-                <p className="text-sm text-primary/80 mb-3">
-                    N3 burns require manual verification. Use NeoLine wallet to burn PFORK on N3, then paste the transaction hash below.
-                </p>
-                <a 
-                    href={CONTRACT_CONFIG.PITCHFORK_N3 ? `https://dora.coz.io/contract/neo3/mainnet/${CONTRACT_CONFIG.PITCHFORK_N3}` : "#"}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-xs text-primary underline inline-flex items-center gap-1"
-                >
-                    View PFORK Contract on Dora <ExternalLink className="w-3 h-3" />
-                </a>
+                <p className="text-sm font-medium text-primary mb-3">How to burn on N3:</p>
+                <ol className="text-sm text-primary/80 space-y-2 list-decimal list-inside">
+                    <li>Open NeoLine wallet extension</li>
+                    <li>Go to the PFORK token and click "Transfer"</li>
+                    <li>Send 1 PFORK to the burn address (null address)</li>
+                    <li>Copy the transaction hash after confirmation</li>
+                    <li>Paste it below to submit for verification</li>
+                </ol>
+                <div className="mt-3 flex gap-2">
+                    <a 
+                        href={`https://dora.coz.io/contract/neo3/mainnet/${CONTRACT_CONFIG.PITCHFORK_N3}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-xs text-primary underline inline-flex items-center gap-1"
+                    >
+                        View PFORK on Dora <ExternalLink className="w-3 h-3" />
+                    </a>
+                </div>
              </div>
              
              <div className="grid gap-4">
                 <div className="flex gap-2">
-                    <Input placeholder="Paste N3 Tx Hash" id="n3-hash" className="font-mono text-sm" data-testid="input-n3-hash" />
+                    <Input 
+                        placeholder="Paste N3 Tx Hash (0x...)" 
+                        id="n3-hash" 
+                        className="font-mono text-sm" 
+                        data-testid="input-n3-hash" 
+                    />
                     <Button 
                         variant="outline" 
                         onClick={() => {
@@ -302,13 +335,14 @@ export default function MintFlow() {
                             if (val) handleN3Burn(val);
                         }}
                         className="border-primary/50 text-primary"
+                        disabled={!n3Address}
                         data-testid="button-verify-n3"
                     >
                         Submit
                     </Button>
                 </div>
                 <p className="text-xs text-muted-foreground text-center">
-                    Your burn will be verified by the ritual verifier before the ritual can complete.
+                    Your burn will be verified against your linked N3 address: {n3Address ? truncateAddress(n3Address) : "Not connected"}
                 </p>
              </div>
           </div>
@@ -325,16 +359,37 @@ export default function MintFlow() {
                     <p className="text-muted-foreground">Burn 1 Pitchfork token on the Neo X network.</p>
                 </div>
              </div>
+             
+             <div className="p-4 bg-destructive/10 border border-destructive/30 rounded-md mb-4">
+                <div className="flex items-start gap-2">
+                    <Flame className="w-5 h-5 text-destructive shrink-0 mt-0.5" />
+                    <div>
+                        <p className="text-sm font-semibold text-destructive mb-1">Irreversible Action</p>
+                        <p className="text-xs text-destructive/80">
+                            This will burn your PFORK tokens permanently. You will need to approve and confirm two transactions.
+                        </p>
+                    </div>
+                </div>
+             </div>
+
+             {!evmAddress && (
+                <div className="p-4 bg-yellow-500/10 border border-yellow-500/30 rounded-md mb-4">
+                    <p className="text-sm text-yellow-400">
+                        Connect your MetaMask wallet above first.
+                    </p>
+                </div>
+             )}
+             
              <Button 
                 onClick={handleNeoXBurn} 
-                disabled={isProcessing}
+                disabled={isProcessing || !evmAddress}
                 className="w-full h-16 text-lg bg-green-600 hover:bg-green-500 text-white shadow-[0_0_20px_rgba(34,197,94,0.2)]"
                 data-testid="button-burn-neox"
              >
                 {isProcessing ? <RefreshCcw className="animate-spin mr-2"/> : <Flame className="mr-2" />}
                 Burn on Neo X
              </Button>
-             <p className="text-xs text-muted-foreground text-center">Will prompt network switch to Neo X Mainnet</p>
+             <p className="text-xs text-muted-foreground text-center">Will prompt network switch to Neo X Mainnet if needed</p>
           </div>
         );
       case 2: // Eth Burn
@@ -349,16 +404,84 @@ export default function MintFlow() {
                     <p className="text-muted-foreground">Burn 1 Pitchfork token on the Ethereum network.</p>
                 </div>
              </div>
-             <Button 
-                onClick={handleEthBurn} 
-                disabled={isProcessing}
-                className="w-full h-16 text-lg bg-purple-600 hover:bg-purple-500 text-white shadow-[0_0_20px_rgba(147,51,234,0.2)]"
-                data-testid="button-burn-eth"
-             >
-                {isProcessing ? <RefreshCcw className="animate-spin mr-2"/> : <Flame className="mr-2" />}
-                Burn on Ethereum
-             </Button>
-             <p className="text-xs text-muted-foreground text-center">Will prompt network switch to Ethereum Mainnet</p>
+             
+             <div className="p-4 bg-destructive/10 border border-destructive/30 rounded-md mb-4">
+                <div className="flex items-start gap-2">
+                    <Flame className="w-5 h-5 text-destructive shrink-0 mt-0.5" />
+                    <div>
+                        <p className="text-sm font-semibold text-destructive mb-1">Irreversible Action</p>
+                        <p className="text-xs text-destructive/80">
+                            Burning PFORK tokens is permanent. ETH gas fees apply. Make sure you understand this before proceeding.
+                        </p>
+                    </div>
+                </div>
+             </div>
+
+             <div className="p-4 bg-purple-500/5 border border-purple-500/20 rounded-md mb-4">
+                <p className="text-sm font-medium text-purple-400 mb-3">How to burn on Ethereum:</p>
+                <ol className="text-sm text-purple-400/80 space-y-2 list-decimal list-inside">
+                    <li>Switch MetaMask to Ethereum Mainnet</li>
+                    <li>Send 1 PFORK to the burn address below</li>
+                    <li>Copy the transaction hash after confirmation</li>
+                    <li>Paste it below for verification</li>
+                </ol>
+                <div className="mt-3 p-2 bg-black/30 rounded">
+                    <p className="text-xs text-purple-400/60 mb-1">Burn Address (click to copy):</p>
+                    <code 
+                        className="text-xs font-mono text-purple-300 cursor-pointer select-all block break-all"
+                        onClick={() => {
+                            navigator.clipboard.writeText("0x000000000000000000000000000000000000dEaD");
+                            toast({ title: "Copied!", description: "Burn address copied to clipboard." });
+                        }}
+                        data-testid="text-burn-address"
+                    >
+                        0x000000000000000000000000000000000000dEaD
+                    </code>
+                </div>
+                <div className="mt-3">
+                    <a 
+                        href={`https://etherscan.io/token/${CONTRACT_CONFIG.PITCHFORK_ETH}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-xs text-purple-400 underline inline-flex items-center gap-1"
+                    >
+                        View PFORK on Etherscan <ExternalLink className="w-3 h-3" />
+                    </a>
+                </div>
+             </div>
+             
+             <div className="grid gap-4">
+                <div className="flex gap-2">
+                    <Input 
+                        placeholder="Paste ETH Tx Hash (0x...)" 
+                        id="eth-hash" 
+                        className="font-mono text-sm" 
+                        data-testid="input-eth-hash" 
+                    />
+                    <Button 
+                        variant="outline" 
+                        onClick={() => {
+                            const val = (document.getElementById("eth-hash") as HTMLInputElement).value;
+                            if (val) {
+                                setTxHashes(prev => ({ ...prev, ETH_BURN: val }));
+                                toast({ 
+                                    title: "ETH Burn Hash Recorded", 
+                                    description: "Your ETH burn will be verified by the ritual verifier." 
+                                });
+                                advanceStep();
+                            }
+                        }}
+                        className="border-purple-500/50 text-purple-400"
+                        disabled={!evmAddress}
+                        data-testid="button-verify-eth"
+                    >
+                        Submit
+                    </Button>
+                </div>
+                <p className="text-xs text-muted-foreground text-center">
+                    Your burn will be verified against your connected wallet: {evmAddress ? truncateAddress(evmAddress) : "Not connected"}
+                </p>
+             </div>
           </div>
         );
       case 3: // Payment
