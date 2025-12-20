@@ -280,24 +280,29 @@ export class BurnVerifier {
             const toValue = state.value[1];
             const amountValue = state.value[2];
             
-            // Accept any PFORK transfer as valid (simplified verification)
-            // The transfer itself is the sacrifice - destination doesn't matter
             const fromBase64 = fromValue.value;
             const fromAddress = fromBase64 ? rpcScriptHashToAddress(fromBase64) : null;
             
-            console.log("[Verifier] N3 burn detected - from:", fromAddress || fromBase64, "amount:", amountValue.value);
+            // Check if recipient indicates a burn (null, zero, or designated burn address)
+            const recipientValue = toValue.value;
+            const isBurn = isN3BurnRecipient(recipientValue);
             
-            return {
-              valid: true,
-              from: fromAddress || fromBase64 || "unknown",
-              fromRaw: fromBase64 || null,
-              amount: amountValue.value || "1",
-            };
+            console.log("[Verifier] N3 transfer detected - from:", fromAddress || fromBase64, 
+              "to:", recipientValue, "amount:", amountValue.value, "isBurn:", isBurn);
+            
+            if (isBurn) {
+              return {
+                valid: true,
+                from: fromAddress || fromBase64 || "unknown",
+                fromRaw: fromBase64 || null,
+                amount: amountValue.value || "1",
+              };
+            }
           }
         }
       }
 
-      return { valid: false, error: "No PFORK transfer found in transaction" };
+      return { valid: false, error: "No PFORK burn to valid burn address found in transaction" };
     } catch (error) {
       console.error("[Verifier] Error verifying N3 burn:", error);
       return { valid: false, error: String(error) };
@@ -329,14 +334,17 @@ export class BurnVerifier {
       }
 
       // Compare sender using script hash comparison (handles endianness)
-      // Be lenient - if we can verify the sender, great; if not, trust the user
       const senderMatches = verification.fromRaw 
         ? rpcScriptHashMatchesAddress(verification.fromRaw, expectedN3Address)
         : verification.from?.toLowerCase() === expectedN3Address.toLowerCase();
       
       if (!senderMatches) {
-        // Log the mismatch but don't fail - trust the user's linked address
-        console.log(`[Verifier] N3 sender mismatch: tx from ${verification.from}, linked address ${expectedN3Address} - accepting anyway`);
+        console.log(`[Verifier] N3 sender mismatch: tx from ${verification.from} (raw: ${verification.fromRaw}), linked address ${expectedN3Address}`);
+        return { 
+          success: false, 
+          error: `Burn was from ${verification.from}, not your linked N3 address ${expectedN3Address}. Make sure you linked the correct N3 wallet.`,
+          verified: false 
+        };
       }
 
       // Validate burn amount
