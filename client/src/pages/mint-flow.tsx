@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { motion } from "framer-motion";
 import { BrowserProvider, Contract, parseUnits, parseEther } from "ethers";
 import { Stepper } from "@/components/stepper";
@@ -82,6 +82,101 @@ export default function MintFlow() {
       n3Address
     }));
   }, [txHashes, currentStepIndex, n3Address]);
+
+  // Refs to access latest state in polling callback without stale closures
+  const stateRef = useRef({ currentStepIndex, txHashes, n3Address, hasSynced: false });
+  useEffect(() => {
+    stateRef.current = { ...stateRef.current, currentStepIndex, txHashes, n3Address };
+  }, [currentStepIndex, txHashes, n3Address]);
+
+  // Poll ritual status from backend to sync state
+  useEffect(() => {
+    if (!evmAddress) return;
+    
+    // Reset sync flag when address changes
+    stateRef.current.hasSynced = false;
+    
+    const fetchRitualStatus = async () => {
+      try {
+        const response = await fetch(`/api/ritual/${evmAddress}`);
+        if (!response.ok) return;
+        
+        const ritual = await response.json();
+        const { currentStepIndex: currStep, txHashes: currHashes, n3Address: currN3, hasSynced } = stateRef.current;
+        
+        // Calculate step index based on completed burns
+        let newStepIndex = 0;
+        const newTxHashes = { ...currHashes };
+        let hasNewInfo = false;
+        
+        if (ritual.n3Burned) {
+          newStepIndex = Math.max(newStepIndex, 1);
+          if (ritual.n3TxHash && !newTxHashes.N3_BURN) {
+            newTxHashes.N3_BURN = ritual.n3TxHash;
+            hasNewInfo = true;
+          }
+        }
+        if (ritual.neoXBurned) {
+          newStepIndex = Math.max(newStepIndex, 2);
+          if (ritual.neoXTxHash && !newTxHashes.NEOX_BURN) {
+            newTxHashes.NEOX_BURN = ritual.neoXTxHash;
+            hasNewInfo = true;
+          }
+        }
+        if (ritual.ethBurned) {
+          newStepIndex = Math.max(newStepIndex, 3);
+          if (ritual.ethTxHash && !newTxHashes.ETH_BURN) {
+            newTxHashes.ETH_BURN = ritual.ethTxHash;
+            hasNewInfo = true;
+          }
+        }
+        if (ritual.tollPaid) {
+          newStepIndex = Math.max(newStepIndex, 4);
+        }
+        if (ritual.fateReceived) {
+          newStepIndex = 4;
+          if (ritual.fateTxHash && !newTxHashes.MINT) {
+            newTxHashes.MINT = ritual.fateTxHash;
+            hasNewInfo = true;
+          }
+        }
+        
+        // Update N3 address if linked and not already set
+        if (ritual.n3Address && !currN3) {
+          setN3Address(ritual.n3Address);
+          hasNewInfo = true;
+        }
+        
+        // Only update if we have new info (step advanced or new tx hashes)
+        const stepAdvanced = newStepIndex > currStep;
+        if (stepAdvanced || hasNewInfo) {
+          if (stepAdvanced) {
+            setCurrentStepIndex(newStepIndex);
+          }
+          if (hasNewInfo) {
+            setTxHashes(newTxHashes);
+          }
+          
+          // Only show toast once per session
+          if (!hasSynced && (stepAdvanced || hasNewInfo)) {
+            stateRef.current.hasSynced = true;
+            toast({
+              title: "Progress Synced",
+              description: `Your ritual progress has been restored from the server.`
+            });
+          }
+        }
+      } catch (error) {
+        console.log("Failed to fetch ritual status:", error);
+      }
+    };
+    
+    // Fetch immediately and then every 30 seconds
+    fetchRitualStatus();
+    const interval = setInterval(fetchRitualStatus, 30000);
+    
+    return () => clearInterval(interval);
+  }, [evmAddress, toast]);
 
   // Helpers
   const switchChain = async (targetChainId: number) => {
