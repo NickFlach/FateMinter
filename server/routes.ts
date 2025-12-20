@@ -4,6 +4,7 @@ import { storage } from "./storage";
 import { insertRitualSchema, insertBurnRecordSchema } from "@shared/schema";
 import { z } from "zod";
 import { verifier } from "./verifier";
+import { ethers } from "ethers";
 
 export async function registerRoutes(
   httpServer: Server,

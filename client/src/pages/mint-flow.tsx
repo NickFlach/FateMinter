@@ -85,9 +85,47 @@ export default function MintFlow() {
 
   // Refs to access latest state in polling callback without stale closures
   const stateRef = useRef({ currentStepIndex, txHashes, n3Address, hasSynced: false });
+  const ritualIdRef = useRef<number | null>(null);
+  
   useEffect(() => {
     stateRef.current = { ...stateRef.current, currentStepIndex, txHashes, n3Address };
   }, [currentStepIndex, txHashes, n3Address]);
+
+  // Link N3 address to ritual on backend when both addresses are set
+  useEffect(() => {
+    const linkN3Address = async () => {
+      if (!evmAddress || !n3Address) return;
+      
+      try {
+        // First get or create the ritual to get its ID
+        const ritualResponse = await fetch(`/api/ritual/${evmAddress}`);
+        if (!ritualResponse.ok) return;
+        
+        const ritual = await ritualResponse.json();
+        ritualIdRef.current = ritual.id;
+        
+        // If N3 address isn't linked yet, link it
+        if (ritual.n3Address !== n3Address) {
+          console.log("[MintFlow] Linking N3 address to ritual:", n3Address);
+          const linkResponse = await fetch(`/api/ritual/${ritual.id}/n3-address`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ n3Address })
+          });
+          
+          if (linkResponse.ok) {
+            console.log("[MintFlow] N3 address linked successfully");
+          } else {
+            console.error("[MintFlow] Failed to link N3 address");
+          }
+        }
+      } catch (error) {
+        console.error("[MintFlow] Error linking N3 address:", error);
+      }
+    };
+    
+    linkN3Address();
+  }, [evmAddress, n3Address]);
 
   // Poll ritual status from backend to sync state
   useEffect(() => {
