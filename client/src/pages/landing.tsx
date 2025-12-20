@@ -36,9 +36,14 @@ export default function Landing() {
             <span className="text-sm font-mono text-gray-300">NEO X MAINNET MINTING LIVE</span>
           </div>
 
-          <h1 className="text-6xl md:text-8xl font-display font-black leading-tight tracking-tighter glow-text">
-            BURN THE <br />
-            <span className="text-primary">PITCHFORKS</span>
+          <h1 className="text-6xl md:text-8xl font-display font-black leading-tight tracking-tighter">
+            <span className="flame-container">
+              <span className="flame-text glow-text" data-text="BURN THE">BURN THE</span>
+            </span>
+            <br />
+            <span className="flame-container">
+              <span className="flame-text text-primary" data-text="PITCHFORKS">PITCHFORKS</span>
+            </span>
           </h1>
 
           <p className="text-xl md:text-2xl text-muted-foreground max-w-2xl mx-auto font-light leading-relaxed">
