@@ -9,6 +9,9 @@ export const CONTRACT_CONFIG = {
   
   // FateRitual Contract - DEPLOYED on Neo X
   RITUAL_NEOX: "0xE59a9C79b49139F8ad8f005d752F065EA1BE9cC0",
+  
+  // Treasury address for N3 toll payments
+  TREASURY_N3: "NZNos2WqTbu5oCgyfss9kUJgBXJqhuYAaj", // N3 Treasury Address
 };
 
 // Supply Information

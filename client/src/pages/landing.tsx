@@ -12,9 +12,7 @@ export default function Landing() {
 
       <header className="container mx-auto px-6 py-6 flex justify-between items-center relative z-10">
         <div className="flex items-center gap-2">
-          <div className="w-8 h-8 bg-primary rounded-sm flex items-center justify-center">
-             <Flame className="text-black w-5 h-5" />
-          </div>
+          
           <span className="text-xl font-display font-bold tracking-wider">PITCHFORKS</span>
         </div>
         <Link href="/stats">

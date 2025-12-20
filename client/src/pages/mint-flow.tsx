@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
-import { BrowserProvider, parseEther } from "ethers";
+import { BrowserProvider, Contract, parseUnits, parseEther } from "ethers";
 import { Stepper } from "@/components/stepper";
 import { WalletConnect } from "@/components/wallet-connect";
 import { Button } from "@/components/ui/button";
@@ -9,11 +9,18 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { CONTRACT_CONFIG } from "@/config/contracts";
+import { FATE_RITUAL_ABI } from "@/config/abi/FateRitual";
 import { CHAIN_CONFIG, truncateAddress } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
 import { Flame, CheckCircle, ArrowRight, ExternalLink, RefreshCcw, Coins } from "lucide-react";
 import pitchforkImg from "@assets/generated_images/neon_glowing_pitchfork_symbol.png";
 import fateImg from "@assets/generated_images/mystical_fate_token_coin.png";
+
+const ERC20_ABI = [
+  "function approve(address spender, uint256 amount) returns (bool)",
+  "function allowance(address owner, address spender) view returns (uint256)",
+  "function balanceOf(address account) view returns (uint256)"
+];
 
 type Step = "N3_BURN" | "NEOX_BURN" | "ETH_BURN" | "PAYMENT" | "MINT";
 
@@ -117,7 +124,7 @@ export default function MintFlow() {
     }
   };
 
-  const handleEVMAction = async (type: "NEOX_BURN" | "ETH_BURN" | "PAYMENT_NEOX") => {
+  const handleNeoXBurn = async () => {
     if (!evmAddress) {
       toast({ title: "Connect Wallet", description: "Please connect your EVM wallet first.", variant: "destructive" });
       return;
@@ -128,32 +135,98 @@ export default function MintFlow() {
       const provider = new BrowserProvider((window as any).ethereum);
       const signer = await provider.getSigner();
       
-      // Chain check
-      const targetChainId = type === "ETH_BURN" ? CHAIN_CONFIG.ETHEREUM.id : CHAIN_CONFIG.NEO_X.id;
-      if (chainId !== targetChainId) {
-        await switchChain(targetChainId);
-        // Wait for chain switch to propagate
+      if (chainId !== CHAIN_CONFIG.NEO_X.id) {
+        await switchChain(CHAIN_CONFIG.NEO_X.id);
         await new Promise(r => setTimeout(r, 1000));
       }
 
-      // Mock Transaction
-      // In real app: contract.burn() or sendTransaction
-      const tx = await signer.sendTransaction({
-        to: type === "PAYMENT_NEOX" ? CONTRACT_CONFIG.TREASURY_NEOX : (type === "NEOX_BURN" ? CONTRACT_CONFIG.PITCHFORK_NEOX : CONTRACT_CONFIG.PITCHFORK_ETH),
-        value: parseEther("0") // 0 value for demo burn, real app would be token transfer
-      });
-
-      toast({ title: "Transaction Sent", description: "Waiting for confirmation..." });
-      await tx.wait();
+      const pforkContract = new Contract(CONTRACT_CONFIG.PITCHFORK_NEOX, ERC20_ABI, signer);
+      const ritualContract = new Contract(CONTRACT_CONFIG.RITUAL_NEOX, FATE_RITUAL_ABI, signer);
       
-      const key = type === "PAYMENT_NEOX" ? "PAYMENT" : type;
-      setTxHashes(prev => ({ ...prev, [key]: tx.hash }));
+      const burnAmount = parseUnits("1", 8);
+      
+      const currentAllowance = await pforkContract.allowance(evmAddress, CONTRACT_CONFIG.RITUAL_NEOX);
+      
+      if (currentAllowance < burnAmount) {
+        toast({ title: "Approving PFORK...", description: "Please confirm the approval transaction." });
+        const approveTx = await pforkContract.approve(CONTRACT_CONFIG.RITUAL_NEOX, burnAmount);
+        await approveTx.wait();
+        toast({ title: "Approval Confirmed", description: "Now burning PFORK..." });
+      }
+
+      toast({ title: "Burning PFORK...", description: "Please confirm the burn transaction." });
+      const burnTx = await ritualContract.burnNeoX();
+      await burnTx.wait();
+
+      setTxHashes(prev => ({ ...prev, NEOX_BURN: burnTx.hash }));
       advanceStep();
-      toast({ title: "Success!", description: "Transaction confirmed on-chain." });
+      toast({ title: "Burn Complete!", description: "PFORK burned on Neo X." });
 
     } catch (error: any) {
       console.error(error);
-      toast({ title: "Transaction Failed", description: error.message || "Unknown error", variant: "destructive" });
+      const msg = error.reason || error.shortMessage || error.message || "Unknown error";
+      toast({ title: "Transaction Failed", description: msg, variant: "destructive" });
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const handleEthBurn = async () => {
+    if (!evmAddress) {
+      toast({ title: "Connect Wallet", description: "Please connect your EVM wallet first.", variant: "destructive" });
+      return;
+    }
+    
+    setIsProcessing(true);
+    try {
+      const provider = new BrowserProvider((window as any).ethereum);
+      const signer = await provider.getSigner();
+      
+      if (chainId !== CHAIN_CONFIG.ETHEREUM.id) {
+        await switchChain(CHAIN_CONFIG.ETHEREUM.id);
+        await new Promise(r => setTimeout(r, 1000));
+      }
+
+      toast({ title: "Ethereum Burn", description: "Submit your ETH burn transaction hash after burning on Ethereum." });
+      setIsProcessing(false);
+
+    } catch (error: any) {
+      console.error(error);
+      toast({ title: "Error", description: error.message || "Unknown error", variant: "destructive" });
+      setIsProcessing(false);
+    }
+  };
+
+  const handlePaymentNeoX = async () => {
+    if (!evmAddress) {
+      toast({ title: "Connect Wallet", description: "Please connect your EVM wallet first.", variant: "destructive" });
+      return;
+    }
+    
+    setIsProcessing(true);
+    try {
+      const provider = new BrowserProvider((window as any).ethereum);
+      const signer = await provider.getSigner();
+      
+      if (chainId !== CHAIN_CONFIG.NEO_X.id) {
+        await switchChain(CHAIN_CONFIG.NEO_X.id);
+        await new Promise(r => setTimeout(r, 1000));
+      }
+
+      const ritualContract = new Contract(CONTRACT_CONFIG.RITUAL_NEOX, FATE_RITUAL_ABI, signer);
+      
+      toast({ title: "Paying Toll...", description: "Please confirm the 1 GAS payment." });
+      const tollTx = await ritualContract.payTollNeoX({ value: parseEther("1") });
+      await tollTx.wait();
+
+      setTxHashes(prev => ({ ...prev, PAYMENT: tollTx.hash }));
+      advanceStep();
+      toast({ title: "Toll Paid!", description: "1 GAS toll confirmed." });
+
+    } catch (error: any) {
+      console.error(error);
+      const msg = error.reason || error.shortMessage || error.message || "Unknown error";
+      toast({ title: "Transaction Failed", description: msg, variant: "destructive" });
     } finally {
       setIsProcessing(false);
     }
@@ -236,9 +309,10 @@ export default function MintFlow() {
                 </div>
              </div>
              <Button 
-                onClick={() => handleEVMAction("NEOX_BURN")} 
+                onClick={handleNeoXBurn} 
                 disabled={isProcessing}
                 className="w-full h-16 text-lg bg-green-600 hover:bg-green-500 text-white shadow-[0_0_20px_rgba(34,197,94,0.2)]"
+                data-testid="button-burn-neox"
              >
                 {isProcessing ? <RefreshCcw className="animate-spin mr-2"/> : <Flame className="mr-2" />}
                 Burn on Neo X
@@ -259,9 +333,10 @@ export default function MintFlow() {
                 </div>
              </div>
              <Button 
-                onClick={() => handleEVMAction("ETH_BURN")} 
+                onClick={handleEthBurn} 
                 disabled={isProcessing}
                 className="w-full h-16 text-lg bg-purple-600 hover:bg-purple-500 text-white shadow-[0_0_20px_rgba(147,51,234,0.2)]"
+                data-testid="button-burn-eth"
              >
                 {isProcessing ? <RefreshCcw className="animate-spin mr-2"/> : <Flame className="mr-2" />}
                 Burn on Ethereum
@@ -289,11 +364,12 @@ export default function MintFlow() {
                 </TabsList>
                 <TabsContent value="neox" className="space-y-4">
                     <Button 
-                        onClick={() => handleEVMAction("PAYMENT_NEOX")} 
+                        onClick={handlePaymentNeoX} 
                         disabled={isProcessing}
                         className="w-full h-14 bg-yellow-600 hover:bg-yellow-500 text-black font-bold"
+                        data-testid="button-pay-neox"
                     >
-                        {isProcessing ? "Processing..." : "Pay 1 NEO (via Neo X)"}
+                        {isProcessing ? "Processing..." : "Pay 1 GAS (via Neo X)"}
                     </Button>
                 </TabsContent>
                 <TabsContent value="n3" className="space-y-4">
