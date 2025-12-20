@@ -17,9 +17,11 @@ export default function Landing() {
           </div>
           <span className="text-xl font-display font-bold tracking-wider">PITCHFORKS</span>
         </div>
-        <Button variant="outline" className="border-primary/50 text-primary hover:bg-primary/10">
-          Connect Wallet
-        </Button>
+        <Link href="/stats">
+          <Button variant="outline" className="border-primary/50 text-primary hover:bg-primary/10" data-testid="button-stats">
+            View Stats
+          </Button>
+        </Link>
       </header>
 
       <main className="flex-1 container mx-auto px-6 flex flex-col justify-center items-center text-center relative z-10">
@@ -51,9 +53,11 @@ export default function Landing() {
                 <ArrowRight className="ml-2 w-5 h-5" />
               </Button>
             </Link>
-            <Button size="lg" variant="outline" className="h-14 px-8 text-lg border-white/20 hover:bg-white/5">
-              READ MANIFESTO
-            </Button>
+            <Link href="/manifesto">
+              <Button size="lg" variant="outline" className="h-14 px-8 text-lg border-white/20 hover:bg-white/5" data-testid="button-manifesto">
+                READ MANIFESTO
+              </Button>
+            </Link>
           </div>
         </motion.div>
 

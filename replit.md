@@ -1,0 +1,87 @@
+# Pitchfork Burning Ritual - FATE Token Minting dApp
+
+## Overview
+A cross-chain token burning ritual application where users burn PFORK (Pitchforks) tokens across three blockchains (Neo N3, Neo X, and Ethereum) to mint FATE (Amor Fati) tokens on Neo X.
+
+## Project Architecture
+
+### Frontend (React + Vite)
+- **Landing Page** (`/`) - Hero section with call-to-action
+- **Manifesto** (`/manifesto`) - Cypher-punk philosophy and tokenomics
+- **Mint Flow** (`/mint`) - Step-by-step ritual process
+- **Stats Dashboard** (`/stats`) - Real-time burn statistics
+
+### Backend (Express)
+- REST API for ritual tracking and verification
+- PostgreSQL database for state persistence
+- Statistics aggregation
+
+### Smart Contracts (To be deployed externally)
+- `FateToken.sol` - ERC20 token with no max supply
+- `FateRitual.sol` - Burn verification and FATE minting
+
+## Token Contracts
+
+| Chain | Token | Contract Address |
+|-------|-------|------------------|
+| Neo N3 | PFORK | `0x6f6b80ba2c1c24f16c971c6ae0d30b260d06dbbe` |
+| Neo X | PFORK | `0x216490C8E6b33b4d8A2390dADcf9f433E30da60F` |
+| Ethereum | PFORK | `0x536d98Ad83F7d0230B9384e606208802ECD728FE` |
+
+## Supply Limits
+- **Neo N3**: 9 million PFORK
+- **Neo X**: 10 million PFORK  
+- **Ethereum**: 9 billion PFORK
+
+The theoretical maximum FATE supply is limited by the smallest pool (N3's 9M).
+
+## API Endpoints
+
+### Stats
+- `GET /api/stats` - Global burn/mint statistics
+
+### Rituals
+- `GET /api/ritual/:address` - Get or create ritual for EVM address
+- `PATCH /api/ritual/:id/n3-address` - Link N3 address to ritual
+- `POST /api/ritual/:id/complete` - Complete ritual and record FATE mint
+
+### Burns
+- `POST /api/burns/verify` - Record a verified burn transaction
+- `GET /api/burns/:address` - Get burns for an address
+
+### Toll
+- `POST /api/toll/verify` - Record toll payment
+
+## Wallet Integrations
+- **NeoLine** - For Neo N3 transactions
+- **MetaMask** - For Neo X and Ethereum transactions
+
+## Database Schema
+- `rituals` - Tracks ritual progress per user
+- `burn_records` - Individual burn transaction records
+- `global_stats` - Aggregated statistics
+
+## Development
+
+### Running Locally
+```bash
+npm run dev
+```
+
+### Database Push
+```bash
+npm run db:push
+```
+
+## External Resources
+- **Faucet**: https://protocol.pitchforks.social
+- **Platform**: https://spacechild.love
+- **Neo X Bridge SDK**: https://github.com/bane-labs/bridge-sdk-ts
+
+## Recent Changes
+- December 2024: Initial implementation
+  - Manifesto page with tokenomics
+  - Stats dashboard with chain-specific burn tracking
+  - NeoLine wallet integration
+  - Backend API with PostgreSQL
+  - OpenZeppelin smart contracts for external audit
