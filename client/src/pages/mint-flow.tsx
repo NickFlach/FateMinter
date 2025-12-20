@@ -143,7 +143,7 @@ export default function MintFlow() {
       const pforkContract = new Contract(CONTRACT_CONFIG.PITCHFORK_NEOX, ERC20_ABI, signer);
       const ritualContract = new Contract(CONTRACT_CONFIG.RITUAL_NEOX, FATE_RITUAL_ABI, signer);
       
-      const burnAmount = parseUnits("1", 8);
+      const burnAmount = parseUnits("1", 18);
       
       const currentAllowance = await pforkContract.allowance(evmAddress, CONTRACT_CONFIG.RITUAL_NEOX);
       
