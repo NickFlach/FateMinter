@@ -3,6 +3,7 @@ import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { insertRitualSchema, insertBurnRecordSchema } from "@shared/schema";
 import { z } from "zod";
+import { verifier } from "./verifier";
 
 export async function registerRoutes(
   httpServer: Server,
@@ -259,6 +260,147 @@ export async function registerRoutes(
     } catch (error) {
       console.error("Error fetching completed rituals:", error);
       res.status(500).json({ error: "Failed to fetch completed rituals" });
+    }
+  });
+
+  // ============ Cross-Chain Verification API ============
+
+  // Get verifier status
+  app.get("/api/verifier/status", async (req, res) => {
+    res.json({
+      configured: verifier.isConfigured(),
+      message: verifier.isConfigured()
+        ? "Verifier ready"
+        : "Verifier running in read-only mode",
+    });
+  });
+
+  // Get consent nonce for a participant
+  app.get("/api/verifier/nonce/:address", async (req, res) => {
+    try {
+      const { address } = req.params;
+      
+      if (!verifier.isConfigured()) {
+        return res.status(503).json({ error: "Verifier not configured" });
+      }
+      
+      const nonce = await verifier.getNonce(address);
+      res.json({ nonce: nonce.toString() });
+    } catch (error) {
+      console.error("Error fetching nonce:", error);
+      res.status(500).json({ error: "Failed to fetch nonce" });
+    }
+  });
+
+  // Verify N3 burn on-chain
+  const verifyOnChainSchema = z.object({
+    participant: z.string().min(10),
+    txHash: z.string().min(10),
+    consentSignature: z.string().min(10),
+  });
+
+  app.post("/api/verifier/n3-burn", async (req, res) => {
+    try {
+      const parsed = verifyOnChainSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Invalid request data", details: parsed.error });
+      }
+
+      const { participant, txHash, consentSignature } = parsed.data;
+
+      if (!verifier.isConfigured()) {
+        return res.status(503).json({ error: "Verifier not configured" });
+      }
+
+      const ritual = await storage.getRitualByEvmAddress(participant);
+      if (!ritual) {
+        return res.status(404).json({ error: "Ritual not found. Connect your wallet first." });
+      }
+
+      if (!ritual.n3Address) {
+        return res.status(400).json({ error: "N3 address not linked. Please link your NeoLine wallet first." });
+      }
+
+      const result = await verifier.submitN3BurnVerification(
+        participant,
+        txHash,
+        consentSignature,
+        ritual.n3Address
+      );
+
+      if (result.success && !ritual.n3Burned) {
+        await storage.updateRitual(ritual.id, { n3Burned: true, n3TxHash: txHash });
+        await storage.incrementStats("totalN3Burns");
+      }
+
+      res.json(result);
+    } catch (error) {
+      console.error("Error verifying N3 burn:", error);
+      res.status(500).json({ error: "Failed to verify N3 burn" });
+    }
+  });
+
+  // Verify ETH burn on-chain
+  app.post("/api/verifier/eth-burn", async (req, res) => {
+    try {
+      const parsed = verifyOnChainSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Invalid request data", details: parsed.error });
+      }
+
+      const { participant, txHash, consentSignature } = parsed.data;
+
+      if (!verifier.isConfigured()) {
+        return res.status(503).json({ error: "Verifier not configured" });
+      }
+
+      const result = await verifier.submitEthBurnVerification(
+        participant,
+        txHash,
+        consentSignature
+      );
+
+      if (result.success) {
+        const ritual = await storage.getRitualByEvmAddress(participant);
+        if (ritual && !ritual.ethBurned) {
+          await storage.updateRitual(ritual.id, { ethBurned: true, ethTxHash: txHash });
+          await storage.incrementStats("totalEthBurns");
+        }
+      }
+
+      res.json(result);
+    } catch (error) {
+      console.error("Error verifying ETH burn:", error);
+      res.status(500).json({ error: "Failed to verify ETH burn" });
+    }
+  });
+
+  // Validate burn transactions (without submitting on-chain)
+  const validateBurnSchema = z.object({
+    chain: z.enum(["N3", "ETH"]),
+    txHash: z.string().min(10),
+  });
+
+  app.post("/api/verifier/validate-burn", async (req, res) => {
+    try {
+      const parsed = validateBurnSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Invalid request data", details: parsed.error });
+      }
+
+      const { chain, txHash } = parsed.data;
+
+      let result;
+      if (chain === "N3") {
+        result = await verifier.verifyN3Burn(txHash);
+      } else {
+        result = await verifier.verifyEthereumBurn(txHash);
+      }
+
+      res.json(result);
+    } catch (error) {
+      console.error("Error validating burn:", error);
+      res.status(500).json({ error: "Failed to validate burn" });
     }
   });
 
