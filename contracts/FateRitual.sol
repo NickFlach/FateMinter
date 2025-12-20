@@ -5,7 +5,7 @@ import "@openzeppelin/contracts/access/Ownable.sol";
 import "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
-import "@openzeppelin/contracts/token/ERC20/extensions/ERC20Burnable.sol";
+import "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 /**
  * @title Fate Ritual Contract (Audited Revision)
@@ -44,7 +44,10 @@ contract FateRitual is Ownable, ReentrancyGuard {
     // =========================
 
     IFateToken public immutable fateToken;
-    ERC20Burnable public immutable pforkNeoX;
+    IERC20 public immutable pforkNeoX;
+
+    /// @notice Dead address for "burning" tokens (tokens sent here are effectively destroyed)
+    address public constant BURN_ADDRESS = 0x000000000000000000000000000000000000dEaD;
 
     /// @notice Treasury address for toll payments
     address public treasury;
@@ -134,6 +137,7 @@ contract FateRitual is Ownable, ReentrancyGuard {
     error WrongTollAmount();
     error TransferFailed();
     error ZeroAddress();
+    error ZeroTxHash();
     error NotTrustedVerifier();
     error PausedError();
 
@@ -163,7 +167,7 @@ contract FateRitual is Ownable, ReentrancyGuard {
 
         fateToken = IFateToken(_fateToken);
         treasury = _treasury;
-        pforkNeoX = ERC20Burnable(_pforkNeoX);
+        pforkNeoX = IERC20(_pforkNeoX);
         PFORK_BURN_AMOUNT = _pforkBurnAmount;
     }
 
@@ -276,6 +280,7 @@ contract FateRitual is Ownable, ReentrancyGuard {
         bytes calldata participantSig
     ) external whenNotPaused {
         if (participant == address(0)) revert ZeroAddress();
+        if (n3TxHash == bytes32(0)) revert ZeroTxHash();
 
         RitualState storage state = rituals[participant];
         if (state.n3Burned) revert AlreadyBurned();
@@ -308,6 +313,7 @@ contract FateRitual is Ownable, ReentrancyGuard {
     /**
      * @notice Burn PFORK on Neo X (direct call).
      * @dev Requires prior allowance to this contract for PFORK_BURN_AMOUNT.
+     *      Tokens are sent to the BURN_ADDRESS (0x...dEaD) to effectively destroy them.
      */
     function burnNeoX() external nonReentrant whenNotPaused {
         RitualState storage state = rituals[msg.sender];
@@ -315,7 +321,8 @@ contract FateRitual is Ownable, ReentrancyGuard {
         if (state.neoXBurned) revert AlreadyBurned();
         if (state.completed) revert AlreadyCompleted();
 
-        pforkNeoX.burnFrom(msg.sender, PFORK_BURN_AMOUNT);
+        bool success = pforkNeoX.transferFrom(msg.sender, BURN_ADDRESS, PFORK_BURN_AMOUNT);
+        if (!success) revert TransferFailed();
 
         state.neoXBurned = true;
         totalNeoXBurns += 1;
@@ -339,6 +346,7 @@ contract FateRitual is Ownable, ReentrancyGuard {
     ) external whenNotPaused {
         if (!trustedVerifiers[msg.sender]) revert NotTrustedVerifier();
         if (participant == address(0)) revert ZeroAddress();
+        if (ethTxHash == bytes32(0)) revert ZeroTxHash();
 
         RitualState storage state = rituals[participant];
 
@@ -399,6 +407,7 @@ contract FateRitual is Ownable, ReentrancyGuard {
     ) external whenNotPaused {
         if (!trustedVerifiers[msg.sender]) revert NotTrustedVerifier();
         if (participant == address(0)) revert ZeroAddress();
+        if (n3TxHash == bytes32(0)) revert ZeroTxHash();
 
         RitualState storage state = rituals[participant];
 
