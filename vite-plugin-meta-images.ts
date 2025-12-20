@@ -18,25 +18,36 @@ export function metaImagesPlugin(): Plugin {
 
       // Check if opengraph image exists in public directory
       const publicDir = path.resolve(process.cwd(), 'client', 'public');
-      const opengraphPngPath = path.join(publicDir, 'opengraph.png');
-      const opengraphJpgPath = path.join(publicDir, 'opengraph.jpg');
-      const opengraphJpegPath = path.join(publicDir, 'opengraph.jpeg');
+      
+      // Check for various common og image naming conventions
+      const imageOptions = [
+        { name: 'og-image', ext: 'png' },
+        { name: 'og-image', ext: 'jpg' },
+        { name: 'og-image', ext: 'jpeg' },
+        { name: 'opengraph', ext: 'png' },
+        { name: 'opengraph', ext: 'jpg' },
+        { name: 'opengraph', ext: 'jpeg' },
+      ];
 
-      let imageExt: string | null = null;
-      if (fs.existsSync(opengraphPngPath)) {
-        imageExt = 'png';
-      } else if (fs.existsSync(opengraphJpgPath)) {
-        imageExt = 'jpg';
-      } else if (fs.existsSync(opengraphJpegPath)) {
-        imageExt = 'jpeg';
+      let imagePath: string | null = null;
+      let imageFilename: string | null = null;
+      
+      for (const option of imageOptions) {
+        const filename = `${option.name}.${option.ext}`;
+        const fullPath = path.join(publicDir, filename);
+        if (fs.existsSync(fullPath)) {
+          imagePath = fullPath;
+          imageFilename = filename;
+          break;
+        }
       }
 
-      if (!imageExt) {
+      if (!imageFilename) {
         log('[meta-images] OpenGraph image not found, skipping meta tag updates');
         return html;
       }
 
-      const imageUrl = `${baseUrl}/opengraph.${imageExt}`;
+      const imageUrl = `${baseUrl}/${imageFilename}`;
 
       log('[meta-images] updating meta image tags to:', imageUrl);
 
