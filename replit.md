@@ -80,12 +80,39 @@ npm run db:push
 - **Platform**: https://spacechild.love
 - **Neo X Bridge SDK**: https://github.com/bane-labs/bridge-sdk-ts
 
-## Neo Message Bridge Integration
+## N3 Token Handling: Bridge-First Architecture
 
-The application supports two verification methods for N3 burns:
+The application supports two approaches for N3 PFORK tokens:
 
-### 1. Trusted Verifier (Current - Active)
-The backend verifier wallet is set as a trusted verifier on the FateRitual contract. This allows direct verification without a message bridge.
+### 1. Bridge-First Flow (Recommended - Primary)
+Users bridge N3 PFORK to Neo X using the Neo Bridge, then burn the bridged tokens directly on Neo X.
+
+**How it works:**
+1. User connects NeoLine and MetaMask wallets
+2. User initiates bridge transfer at https://bridge.neo.org (N3 → Neo X)
+3. User enters the bridge message ID in the app
+4. Backend polls bridge status until FINALIZED
+5. User burns the bridged PFORK on Neo X via `burnBridgedN3()`
+6. Contract records the N3 burn and allows ritual progression
+
+**Benefits:**
+- All burns happen on Neo X (no cross-chain verification needed)
+- Uses Neo's official bridge for token transfer
+- Simpler architecture with fewer trust assumptions
+
+**Smart Contract:**
+- `pforkBridgedN3` - Address of the bridged N3 PFORK token on Neo X
+- `setBridgedN3Token(address)` - Admin function to configure the bridged token
+- `burnBridgedN3()` - Burns bridged tokens and sets n3Burned flag
+
+**API Endpoints:**
+- `POST /api/bridge/initiate` - Record bridge initiation with message ID
+- `GET /api/bridge/status/:messageId` - Poll bridge status (PENDING → FINALIZED)
+- `POST /api/bridge/finalize` - Manual finalization if auto-detection fails
+- `POST /api/burns/bridged-n3` - Record the bridged token burn
+
+### 2. Trusted Verifier (Legacy - Still Supported)
+Backend verifier wallet attests to N3 burns via direct RPC verification.
 
 **How it works:**
 1. Backend receives N3 burn tx hash from frontend
@@ -95,24 +122,12 @@ The backend verifier wallet is set as a trusted verifier on the FateRitual contr
 
 **Status:** Working (logs show `Is trusted verifier: true`)
 
-### 2. Message Bridge (Optional - Not Deployed)
-For additional audit trail, the `NeoMessageBridge.sol` contract can be deployed:
-- Stores N3 transaction data on-chain for auditing via `N3TxRecord` struct
-- Authorized relayers can submit verified messages
-- Provides `getTxRecord()` for audit access
-
-**Setup for Message Bridge:**
-1. Deploy `contracts/NeoMessageBridge.sol` with threshold=1
-2. Call `bridge.setRelayer(verifierAddress, true)` to authorize the backend
-3. Call `ritual.setMessageBridge(bridgeAddress)` to connect them
+### Message Bridge (Optional - Not Deployed)
+For additional audit trail, the `NeoMessageBridge.sol` contract can be deployed.
 
 **Admin Endpoints:**
 - `GET /api/verifier/status` - Check verifier configuration (includes isReady flag)
 - `GET /api/admin/bridge-deploy-script` - Get deployment script for the bridge
-
-**Technical Notes:**
-- BurnVerifier includes `waitUntilReady()` to prevent race conditions during initialization
-- `getVerifierStatus()` returns: address, isTrustedVerifier, isAuthorizedRelayer, bridgeAddress, hasBridge, isReady
 
 ## Recent Changes
 - December 2024: Initial implementation
@@ -133,6 +148,14 @@ For additional audit trail, the `NeoMessageBridge.sol` contract can be deployed:
   - Installed @bane-labs/bridge-sdk-ts for Neo X bridge integration
   - Updated verifier to support both trusted verifier and bridge paths
   - Added admin endpoints for bridge configuration status
+- December 2024: Bridge-First Architecture for N3 Tokens
+  - Replaced N3 native burn with bridge-then-burn flow
+  - Added burnBridgedN3() function to FateRitual.sol
+  - Added pforkBridgedN3 state variable with setBridgedN3Token() admin function
+  - Extended schema with bridge tracking (bridgeMessageId, bridgeStatus, bridgedAmount)
+  - Added API endpoints: /api/bridge/initiate, status, finalize, /api/burns/bridged-n3
+  - Updated mint flow UI with bridge instructions, status polling, and burn button
+  - Maintained backwards compatibility with trusted verifier path
 
 ## Deployment
 See `DEPLOYMENT.md` for the complete deployment cheat sheet including:
