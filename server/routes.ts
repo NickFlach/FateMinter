@@ -79,6 +79,172 @@ export async function registerRoutes(
     }
   });
 
+  // ============ Bridge API (N3 -> Neo X) ============
+  
+  // Record bridge transfer initiation
+  const initiateBridgeSchema = z.object({
+    evmAddress: z.string().min(10),
+    n3Address: z.string().min(10),
+    bridgeMessageId: z.string().min(10),
+    amount: z.string().default("1"),
+  });
+
+  app.post("/api/bridge/initiate", async (req, res) => {
+    try {
+      const parsed = initiateBridgeSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Invalid bridge data", details: parsed.error });
+      }
+      
+      const { evmAddress, n3Address, bridgeMessageId, amount } = parsed.data;
+      
+      // Get or create ritual
+      let ritual = await storage.getRitualByEvmAddress(evmAddress);
+      if (!ritual) {
+        ritual = await storage.createRitual({ evmAddress, n3Address });
+      }
+      
+      // Update with bridge info
+      await storage.updateRitual(ritual.id, {
+        n3Address,
+        bridgeMessageId,
+        bridgedAmount: amount,
+        bridgeStatus: "PENDING",
+        n3BurnMethod: "BRIDGE",
+      });
+      
+      res.json({ 
+        success: true, 
+        ritualId: ritual.id,
+        bridgeMessageId,
+        status: "PENDING"
+      });
+    } catch (error) {
+      console.error("Error initiating bridge:", error);
+      res.status(500).json({ error: "Failed to initiate bridge" });
+    }
+  });
+
+  // Check bridge status
+  app.get("/api/bridge/status/:messageId", async (req, res) => {
+    try {
+      const { messageId } = req.params;
+      
+      // Find ritual by bridge message ID
+      const allRituals = await storage.getAllRituals();
+      const ritual = allRituals.find(r => r.bridgeMessageId === messageId);
+      
+      if (!ritual) {
+        return res.status(404).json({ error: "Bridge transfer not found" });
+      }
+      
+      res.json({
+        messageId,
+        status: ritual.bridgeStatus,
+        amount: ritual.bridgedAmount,
+        n3Burned: ritual.n3Burned,
+      });
+    } catch (error) {
+      console.error("Error checking bridge status:", error);
+      res.status(500).json({ error: "Failed to check bridge status" });
+    }
+  });
+
+  // Update bridge status to finalized (tokens arrived on Neo X)
+  app.post("/api/bridge/finalize", async (req, res) => {
+    try {
+      const schema = z.object({
+        evmAddress: z.string().min(10),
+        bridgeMessageId: z.string().min(10),
+      });
+      
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Invalid request", details: parsed.error });
+      }
+      
+      const { evmAddress, bridgeMessageId } = parsed.data;
+      
+      const ritual = await storage.getRitualByEvmAddress(evmAddress);
+      if (!ritual) {
+        return res.status(404).json({ error: "Ritual not found" });
+      }
+      
+      if (ritual.bridgeMessageId !== bridgeMessageId) {
+        return res.status(400).json({ error: "Bridge message ID mismatch" });
+      }
+      
+      await storage.updateRitual(ritual.id, {
+        bridgeStatus: "FINALIZED",
+      });
+      
+      res.json({ success: true, status: "FINALIZED" });
+    } catch (error) {
+      console.error("Error finalizing bridge:", error);
+      res.status(500).json({ error: "Failed to finalize bridge" });
+    }
+  });
+
+  // Record bridged N3 token burn on Neo X
+  app.post("/api/burns/bridged-n3", async (req, res) => {
+    try {
+      const schema = z.object({
+        evmAddress: z.string().min(10),
+        txHash: z.string().min(10),
+      });
+      
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Invalid request", details: parsed.error });
+      }
+      
+      const { evmAddress, txHash } = parsed.data;
+      
+      const ritual = await storage.getRitualByEvmAddress(evmAddress);
+      if (!ritual) {
+        return res.status(404).json({ error: "Ritual not found" });
+      }
+      
+      if (ritual.n3Burned) {
+        return res.status(409).json({ error: "N3 burn already recorded" });
+      }
+      
+      // Verify this is a bridge-first flow
+      if (ritual.n3BurnMethod !== "BRIDGE" || ritual.bridgeStatus !== "FINALIZED") {
+        return res.status(400).json({ 
+          error: "Bridge transfer must be finalized first",
+          bridgeStatus: ritual.bridgeStatus,
+          n3BurnMethod: ritual.n3BurnMethod,
+        });
+      }
+      
+      // Record the burn
+      await storage.recordBurn({
+        chain: "N3",
+        txHash,
+        burnerAddress: evmAddress,
+        amount: ritual.bridgedAmount || "1",
+      });
+      
+      await storage.updateRitual(ritual.id, {
+        n3Burned: true,
+        n3TxHash: txHash,
+        bridgeStatus: "BURNED",
+      });
+      
+      await storage.incrementStats("totalN3Burns");
+      
+      res.json({ 
+        success: true, 
+        message: "Bridged N3 tokens burned successfully",
+        n3Burned: true,
+      });
+    } catch (error) {
+      console.error("Error recording bridged N3 burn:", error);
+      res.status(500).json({ error: "Failed to record bridged N3 burn" });
+    }
+  });
+
   // ============ Burn Verification API ============
   
   const verifyBurnSchema = z.object({

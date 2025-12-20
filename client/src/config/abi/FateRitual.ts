@@ -59,9 +59,28 @@ export const FATE_RITUAL_ABI = [
       { "indexed": true, "internalType": "address", "name": "participant", "type": "address" },
       { "indexed": false, "internalType": "uint256", "name": "amount", "type": "uint256" }
     ],
+    "name": "N3BurnExecuted",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      { "indexed": true, "internalType": "address", "name": "participant", "type": "address" },
+      { "indexed": false, "internalType": "uint256", "name": "amount", "type": "uint256" }
+    ],
     "name": "NeoXBurnExecuted",
     "type": "event"
   },
+  {
+    "anonymous": false,
+    "inputs": [
+      { "indexed": true, "internalType": "address", "name": "oldToken", "type": "address" },
+      { "indexed": true, "internalType": "address", "name": "newToken", "type": "address" }
+    ],
+    "name": "BridgedN3TokenUpdated",
+    "type": "event"
+  },
+  { "inputs": [], "name": "BridgedTokenNotConfigured", "type": "error" },
   {
     "anonymous": false,
     "inputs": [
@@ -147,6 +166,27 @@ export const FATE_RITUAL_ABI = [
   {
     "inputs": [],
     "name": "burnNeoX",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "burnBridgedN3",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "pforkBridgedN3",
+    "outputs": [{ "internalType": "contract IERC20", "name": "", "type": "address" }],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [{ "internalType": "address", "name": "_bridgedN3Token", "type": "address" }],
+    "name": "setBridgedN3Token",
     "outputs": [],
     "stateMutability": "nonpayable",
     "type": "function"

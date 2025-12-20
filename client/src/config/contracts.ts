@@ -4,6 +4,10 @@ export const CONTRACT_CONFIG = {
   PITCHFORK_NEOX: "0x216490C8E6b33b4d8A2390dADcf9f433E30da60F", // Neo X EVM Address
   PITCHFORK_ETH: "0x536d98Ad83F7d0230B9384e606208802ECD728FE", // Ethereum Address
   
+  // Bridged N3 PFORK on Neo X (via Neo Bridge)
+  // TODO: Update this address once the bridge wrapped token is identified
+  PITCHFORK_BRIDGED_N3: "", // Wrapped N3 PFORK on Neo X - will be set after bridge is used
+  
   // FATE Token - DEPLOYED on Neo X
   FATE_NEOX: "0x97921766802428581E11B6716c7EB2605e5AA771",
   
@@ -12,6 +16,9 @@ export const CONTRACT_CONFIG = {
   
   // Treasury address for N3 toll payments
   TREASURY_N3: "NZNos2WqTbu5oCgyfss9kUJgBXJqhuYAaj", // N3 Treasury Address
+  
+  // Neo X Bridge
+  NEO_BRIDGE_URL: "https://bridge.neo.org",
 };
 
 // Supply Information

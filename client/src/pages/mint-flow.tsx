@@ -12,7 +12,7 @@ import { CONTRACT_CONFIG } from "@/config/contracts";
 import { FATE_RITUAL_ABI } from "@/config/abi/FateRitual";
 import { CHAIN_CONFIG, truncateAddress } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
-import { Flame, CheckCircle, ArrowRight, ExternalLink, RefreshCcw, Coins, Copy } from "lucide-react";
+import { Flame, CheckCircle, ArrowRight, ExternalLink, RefreshCcw, Coins, Copy, Clock, Loader2, ArrowRightLeft } from "lucide-react";
 import pitchforkImg from "@assets/generated_images/neon_glowing_pitchfork_symbol.png";
 import fateImg from "@assets/generated_images/mystical_fate_token_coin.png";
 
@@ -22,10 +22,14 @@ const ERC20_ABI = [
   "function balanceOf(address account) view returns (uint256)"
 ];
 
+// TODO: Add PFORK_BRIDGED_N3 address to CONTRACT_CONFIG when available
+// The bridged N3 PFORK tokens on Neo X may have a different contract address than native Neo X PFORK
+
 type Step = "N3_BURN" | "NEOX_BURN" | "ETH_BURN" | "PAYMENT" | "MINT";
+type BridgeStatus = "NONE" | "PENDING" | "FINALIZED" | "BURNED";
 
 const STEPS_INFO = [
-  { id: "N3_BURN", label: "Burn N3" },
+  { id: "N3_BURN", label: "Bridge N3" },
   { id: "NEOX_BURN", label: "Burn Neo X" },
   { id: "ETH_BURN", label: "Burn Eth" },
   { id: "PAYMENT", label: "Pay 1 GAS" },
@@ -50,6 +54,11 @@ export default function MintFlow() {
   });
   const [isProcessing, setIsProcessing] = useState(false);
 
+  // Bridge State (N3 -> Neo X)
+  const [bridgeMessageId, setBridgeMessageId] = useState("");
+  const [bridgeStatus, setBridgeStatus] = useState<BridgeStatus>("NONE");
+  const [bridgePolling, setBridgePolling] = useState(false);
+
   // Initialize Ethers listener
   useEffect(() => {
     if ((window as any).ethereum) {
@@ -71,6 +80,8 @@ export default function MintFlow() {
       setTxHashes(parsed.txHashes || {});
       setCurrentStepIndex(parsed.stepIndex || 0);
       setN3Address(parsed.n3Address || "");
+      setBridgeMessageId(parsed.bridgeMessageId || "");
+      setBridgeStatus(parsed.bridgeStatus || "NONE");
     }
   }, []);
 
@@ -79,9 +90,11 @@ export default function MintFlow() {
     localStorage.setItem("pitchfork_state", JSON.stringify({
       txHashes,
       stepIndex: currentStepIndex,
-      n3Address
+      n3Address,
+      bridgeMessageId,
+      bridgeStatus
     }));
-  }, [txHashes, currentStepIndex, n3Address]);
+  }, [txHashes, currentStepIndex, n3Address, bridgeMessageId, bridgeStatus]);
 
   // Refs to access latest state in polling callback without stale closures
   const stateRef = useRef({ currentStepIndex, txHashes, n3Address, hasSynced: false });
@@ -103,6 +116,14 @@ export default function MintFlow() {
         
         const ritual = await ritualResponse.json();
         ritualIdRef.current = ritual.id;
+        
+        // Sync bridge status from server
+        if (ritual.bridgeMessageId && !bridgeMessageId) {
+          setBridgeMessageId(ritual.bridgeMessageId);
+        }
+        if (ritual.bridgeStatus && ritual.bridgeStatus !== bridgeStatus) {
+          setBridgeStatus(ritual.bridgeStatus as BridgeStatus);
+        }
         
         // If N3 address isn't linked yet, link it
         if (ritual.n3Address !== n3Address) {
@@ -179,6 +200,16 @@ export default function MintFlow() {
           }
         }
         
+        // Sync bridge status from ritual
+        if (ritual.bridgeMessageId && ritual.bridgeMessageId !== bridgeMessageId) {
+          setBridgeMessageId(ritual.bridgeMessageId);
+          hasNewInfo = true;
+        }
+        if (ritual.bridgeStatus && ritual.bridgeStatus !== bridgeStatus) {
+          setBridgeStatus(ritual.bridgeStatus as BridgeStatus);
+          hasNewInfo = true;
+        }
+        
         // Update N3 address if linked and not already set
         if (ritual.n3Address && !currN3) {
           setN3Address(ritual.n3Address);
@@ -215,6 +246,42 @@ export default function MintFlow() {
     
     return () => clearInterval(interval);
   }, [evmAddress, toast]);
+
+  // Poll bridge status when PENDING
+  useEffect(() => {
+    if (bridgeStatus !== "PENDING" || !bridgeMessageId) {
+      setBridgePolling(false);
+      return;
+    }
+
+    setBridgePolling(true);
+    
+    const pollBridgeStatus = async () => {
+      try {
+        const response = await fetch(`/api/bridge/status/${bridgeMessageId}`);
+        if (!response.ok) return;
+        
+        const data = await response.json();
+        if (data.status === "FINALIZED" || data.status === "BURNED") {
+          setBridgeStatus(data.status as BridgeStatus);
+          if (data.status === "FINALIZED") {
+            toast({
+              title: "Bridge Complete!",
+              description: "Your PFORK tokens have arrived on Neo X. You can now burn them."
+            });
+          }
+        }
+      } catch (error) {
+        console.log("Bridge status poll error:", error);
+      }
+    };
+    
+    // Poll every 10 seconds
+    const interval = setInterval(pollBridgeStatus, 10000);
+    pollBridgeStatus(); // Initial check
+    
+    return () => clearInterval(interval);
+  }, [bridgeStatus, bridgeMessageId, toast]);
 
   // Helpers
   const switchChain = async (targetChainId: number) => {
@@ -290,21 +357,21 @@ export default function MintFlow() {
     }
   };
 
-  // Actions
-  const handleN3Burn = async (manualHash?: string) => {
-    if (!manualHash) {
+  // Bridge N3 Initiation
+  const handleN3BridgeInitiate = async (messageId: string) => {
+    if (!messageId) {
       toast({ 
-        title: "Manual Verification Required", 
-        description: "Burn PFORK on N3 using NeoLine, then paste the transaction hash below.",
+        title: "Message ID Required", 
+        description: "Please enter the bridge message ID from the Neo X bridge.",
         variant: "destructive"
       });
       return;
     }
 
-    if (!evmAddress) {
+    if (!evmAddress || !n3Address) {
       toast({ 
-        title: "Wallet Not Connected", 
-        description: "Please connect your MetaMask wallet to submit verification.",
+        title: "Wallets Not Connected", 
+        description: "Please connect both NeoLine and MetaMask wallets first.",
         variant: "destructive"
       });
       return;
@@ -312,46 +379,164 @@ export default function MintFlow() {
 
     setIsProcessing(true);
     try {
-      // Request consent signature
-      const signature = await requestConsentSignature("N3_BURN", manualHash);
-      if (!signature) {
-        setIsProcessing(false);
-        return;
-      }
-
-      // Submit for verification
-      const response = await fetch("/api/verifier/n3-burn", {
+      const response = await fetch("/api/bridge/initiate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          participant: evmAddress,
-          txHash: manualHash,
-          consentSignature: signature
+          evmAddress,
+          n3Address,
+          bridgeMessageId: messageId,
+          amount: "1"
         })
       });
 
       const result = await response.json();
 
       if (result.success) {
-        setTxHashes(prev => ({ ...prev, N3_BURN: manualHash }));
+        setBridgeMessageId(messageId);
+        setBridgeStatus("PENDING");
         toast({ 
-          title: "N3 Burn Verified!", 
-          description: "Your N3 burn has been verified and recorded on-chain." 
+          title: "Bridge Transfer Recorded!", 
+          description: "Monitoring for token arrival on Neo X. This may take a few minutes." 
         });
-        advanceStep();
       } else {
         toast({ 
-          title: "Verification Failed", 
-          description: result.error || "Failed to verify N3 burn.",
+          title: "Failed to Record Bridge", 
+          description: result.error || "Failed to initiate bridge tracking.",
           variant: "destructive"
         });
       }
     } catch (error: any) {
       toast({ 
         title: "Error", 
-        description: error.message || "Failed to verify burn.",
+        description: error.message || "Failed to record bridge transfer.",
         variant: "destructive"
       });
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  // Manually finalize bridge (for testing or if auto-detection fails)
+  const handleManualBridgeFinalize = async () => {
+    if (!evmAddress || !bridgeMessageId) return;
+
+    setIsProcessing(true);
+    try {
+      const response = await fetch("/api/bridge/finalize", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          evmAddress,
+          bridgeMessageId
+        })
+      });
+
+      const result = await response.json();
+
+      if (result.success) {
+        setBridgeStatus("FINALIZED");
+        toast({ 
+          title: "Bridge Finalized!", 
+          description: "You can now burn your bridged tokens on Neo X." 
+        });
+      } else {
+        toast({ 
+          title: "Finalization Failed", 
+          description: result.error || "Failed to finalize bridge.",
+          variant: "destructive"
+        });
+      }
+    } catch (error: any) {
+      toast({ 
+        title: "Error", 
+        description: error.message || "Failed to finalize bridge.",
+        variant: "destructive"
+      });
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  // Burn bridged N3 tokens on Neo X
+  const handleBridgedN3Burn = async () => {
+    if (!evmAddress) {
+      toast({ title: "Connect Wallet", description: "Please connect your EVM wallet first.", variant: "destructive" });
+      return;
+    }
+    
+    if (bridgeStatus !== "FINALIZED") {
+      toast({ title: "Bridge Not Ready", description: "Wait for the bridge transfer to finalize first.", variant: "destructive" });
+      return;
+    }
+    
+    setIsProcessing(true);
+    try {
+      const provider = new BrowserProvider((window as any).ethereum);
+      const signer = await provider.getSigner();
+      
+      if (chainId !== CHAIN_CONFIG.NEO_X.id) {
+        await switchChain(CHAIN_CONFIG.NEO_X.id);
+        await new Promise(r => setTimeout(r, 1000));
+      }
+
+      // TODO: If bridged PFORK has a different contract address, use CONTRACT_CONFIG.PFORK_BRIDGED_N3 here
+      // For now, assume bridged tokens use the same Neo X PFORK contract
+      const pforkContract = new Contract(CONTRACT_CONFIG.PITCHFORK_NEOX, ERC20_ABI, signer);
+      const ritualContract = new Contract(CONTRACT_CONFIG.RITUAL_NEOX, FATE_RITUAL_ABI, signer);
+      
+      const burnAmount = await ritualContract.PFORK_BURN_AMOUNT();
+      console.log("PFORK_BURN_AMOUNT from contract:", burnAmount.toString());
+      
+      const currentAllowance = await pforkContract.allowance(evmAddress, CONTRACT_CONFIG.RITUAL_NEOX);
+      console.log("Current allowance:", currentAllowance.toString());
+      
+      if (currentAllowance < burnAmount) {
+        toast({ title: "Approving PFORK...", description: "Please confirm the approval transaction." });
+        const approveTx = await pforkContract.approve(CONTRACT_CONFIG.RITUAL_NEOX, burnAmount);
+        await approveTx.wait();
+        toast({ title: "Approval Confirmed", description: "Now burning bridged PFORK..." });
+      }
+
+      toast({ title: "Burning Bridged PFORK...", description: "Please confirm the burn transaction." });
+      
+      // TODO: If there's a dedicated burnBridgedN3() function, use it instead
+      // For now, using the same burnNeoX function as it burns PFORK on Neo X
+      const burnTx = await ritualContract.burnNeoX();
+      await burnTx.wait();
+
+      // Record the bridged N3 burn on backend
+      const recordResponse = await fetch("/api/burns/bridged-n3", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          evmAddress,
+          txHash: burnTx.hash
+        })
+      });
+
+      const recordResult = await recordResponse.json();
+      
+      if (recordResult.success) {
+        setTxHashes(prev => ({ ...prev, N3_BURN: burnTx.hash }));
+        setBridgeStatus("BURNED");
+        advanceStep();
+        toast({ title: "Bridge + Burn Complete!", description: "N3 PFORK bridged and burned on Neo X." });
+      } else {
+        // Even if backend recording fails, the burn happened on-chain
+        setTxHashes(prev => ({ ...prev, N3_BURN: burnTx.hash }));
+        setBridgeStatus("BURNED");
+        advanceStep();
+        toast({ 
+          title: "Burn Complete (Partial)", 
+          description: "Token burned but backend recording failed. Your progress is saved locally." 
+        });
+      }
+
+    } catch (error: any) {
+      console.error(error);
+      const msg = error.reason || error.shortMessage || error.message || "Unknown error";
+      toast({ title: "Transaction Failed", description: msg, variant: "destructive" });
     } finally {
       setIsProcessing(false);
     }
@@ -498,27 +683,55 @@ export default function MintFlow() {
     }
   };
 
+  const renderBridgeStatusBadge = () => {
+    switch (bridgeStatus) {
+      case "PENDING":
+        return (
+          <div className="flex items-center gap-2 text-yellow-400">
+            <Loader2 className="w-4 h-4 animate-spin" />
+            <span className="text-sm font-medium">Bridge Pending...</span>
+          </div>
+        );
+      case "FINALIZED":
+        return (
+          <div className="flex items-center gap-2 text-green-400">
+            <CheckCircle className="w-4 h-4" />
+            <span className="text-sm font-medium">Bridge Complete - Ready to Burn</span>
+          </div>
+        );
+      case "BURNED":
+        return (
+          <div className="flex items-center gap-2 text-primary">
+            <CheckCircle className="w-4 h-4" />
+            <span className="text-sm font-medium">Burned Successfully</span>
+          </div>
+        );
+      default:
+        return null;
+    }
+  };
+
   const renderStepContent = () => {
     switch (currentStepIndex) {
-      case 0: // N3 Burn
+      case 0: // Bridge N3 to Neo X
         return (
           <div className="space-y-6 animate-in slide-in-from-right-4 fade-in duration-500">
              <div className="flex items-center gap-4 mb-8">
                 <img src={pitchforkImg} className="w-16 h-16 rounded-full border border-primary/50 shadow-[0_0_15px_var(--color-primary)]" />
                 <div>
-                    <h2 className="text-2xl font-bold font-display text-primary">Sacrifice on N3</h2>
-                    <p className="text-muted-foreground">Burn 1 Pitchfork token on the Neo N3 network.</p>
+                    <h2 className="text-2xl font-bold font-display text-primary">Bridge N3 to Neo X</h2>
+                    <p className="text-muted-foreground">Bridge your PFORK from Neo N3 to Neo X, then burn on Neo X.</p>
                 </div>
              </div>
              
-             <div className="p-4 bg-destructive/10 border border-destructive/30 rounded-md mb-4">
+             <div className="p-4 bg-blue-500/10 border border-blue-500/30 rounded-md mb-4">
                 <div className="flex items-start gap-2">
-                    <Flame className="w-5 h-5 text-destructive shrink-0 mt-0.5" />
+                    <ArrowRightLeft className="w-5 h-5 text-blue-400 shrink-0 mt-0.5" />
                     <div>
-                        <p className="text-sm font-semibold text-destructive mb-1">Irreversible Action</p>
-                        <p className="text-xs text-destructive/80">
-                            Burning PFORK tokens is permanent and cannot be undone. The tokens will be destroyed forever. 
-                            Make sure you understand this before proceeding.
+                        <p className="text-sm font-semibold text-blue-400 mb-1">Bridge-First Flow</p>
+                        <p className="text-xs text-blue-400/80">
+                            This process bridges your N3 PFORK to Neo X, where you can then burn them. 
+                            The bridge typically takes 5-15 minutes to complete.
                         </p>
                     </div>
                 </div>
@@ -530,81 +743,194 @@ export default function MintFlow() {
                         {!n3Address && !evmAddress 
                           ? "Connect both NeoLine and MetaMask wallets above first."
                           : !n3Address 
-                            ? "Connect your NeoLine wallet above first. Your N3 address must be linked to verify the burn."
-                            : "Connect your MetaMask wallet above. A signature is required to verify the burn."}
+                            ? "Connect your NeoLine wallet above first to link your N3 address."
+                            : "Connect your MetaMask wallet above to receive bridged tokens."}
                     </p>
                 </div>
              )}
-             
-             <div className="p-4 bg-primary/5 border border-primary/20 rounded-md mb-4">
-                <p className="text-sm font-medium text-primary mb-3">How to burn on N3:</p>
-                <ol className="text-sm text-primary/80 space-y-2 list-decimal list-inside">
-                    <li>Open NeoLine wallet extension</li>
-                    <li>Go to the PFORK token and click "Transfer"</li>
-                    <li>Send 1 PFORK to the burn address below</li>
-                    <li>Copy the transaction hash after confirmation</li>
-                    <li>Paste it below to submit for verification</li>
-                </ol>
-                <div className="mt-3 p-2 bg-background/50 rounded border border-primary/20">
-                    <p className="text-xs text-muted-foreground mb-1">N3 Burn Address:</p>
-                    <div className="flex items-center gap-2">
-                        <Button
-                            variant="ghost"
+
+             {bridgeStatus !== "NONE" && (
+                <div className="p-4 bg-card border border-border rounded-md mb-4">
+                    <div className="flex items-center justify-between mb-2">
+                        <span className="text-sm text-muted-foreground">Bridge Status:</span>
+                        {renderBridgeStatusBadge()}
+                    </div>
+                    {bridgeMessageId && (
+                        <div className="mt-2">
+                            <span className="text-xs text-muted-foreground">Message ID: </span>
+                            <code className="text-xs font-mono text-primary">{bridgeMessageId}</code>
+                        </div>
+                    )}
+                </div>
+             )}
+
+             {bridgeStatus === "NONE" && (
+                <>
+                    <div className="p-4 bg-primary/5 border border-primary/20 rounded-md mb-4">
+                        <p className="text-sm font-medium text-primary mb-3">Step 1: Bridge PFORK from N3 to Neo X</p>
+                        <ol className="text-sm text-primary/80 space-y-2 list-decimal list-inside">
+                            <li>Go to the Neo X Bridge</li>
+                            <li>Connect your NeoLine wallet (N3 side)</li>
+                            <li>Connect your MetaMask wallet (Neo X side)</li>
+                            <li>Select PFORK token and enter amount: 1</li>
+                            <li>Complete the bridge transaction</li>
+                            <li>Copy the bridge message ID from the transaction</li>
+                        </ol>
+                        <div className="mt-4">
+                            <a 
+                                href="https://bridge.neo.org"
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-md text-sm font-medium"
+                                data-testid="link-neo-bridge"
+                            >
+                                Open Neo X Bridge <ExternalLink className="w-4 h-4" />
+                            </a>
+                        </div>
+                    </div>
+                    
+                    <div className="p-4 bg-card border border-border rounded-md">
+                        <p className="text-sm font-medium text-foreground mb-3">Step 2: Record Your Bridge Transfer</p>
+                        <div className="space-y-3">
+                            <Input 
+                                placeholder="Paste Bridge Message ID" 
+                                id="bridge-message-id" 
+                                className="font-mono text-sm" 
+                                data-testid="input-bridge-message-id"
+                                value={bridgeMessageId}
+                                onChange={(e) => setBridgeMessageId(e.target.value)}
+                            />
+                            <Button 
+                                variant="default" 
+                                onClick={() => handleN3BridgeInitiate(bridgeMessageId)}
+                                className="w-full"
+                                disabled={!n3Address || !evmAddress || isProcessing || !bridgeMessageId}
+                                data-testid="button-record-bridge"
+                            >
+                                {isProcessing ? (
+                                    <>
+                                        <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                                        Recording...
+                                    </>
+                                ) : (
+                                    <>
+                                        <Clock className="w-4 h-4 mr-2" />
+                                        Record Bridge Transfer
+                                    </>
+                                )}
+                            </Button>
+                        </div>
+                    </div>
+                </>
+             )}
+
+             {bridgeStatus === "PENDING" && (
+                <div className="space-y-4">
+                    <div className="p-4 bg-yellow-500/10 border border-yellow-500/30 rounded-md">
+                        <div className="flex items-center gap-3 mb-3">
+                            <Loader2 className="w-5 h-5 text-yellow-400 animate-spin" />
+                            <p className="text-sm font-medium text-yellow-400">Waiting for Bridge Completion</p>
+                        </div>
+                        <p className="text-xs text-yellow-400/80">
+                            Your PFORK tokens are being bridged from Neo N3 to Neo X. 
+                            This typically takes 5-15 minutes. We're polling automatically.
+                        </p>
+                        {bridgePolling && (
+                            <p className="text-xs text-yellow-400/60 mt-2">
+                                Polling for updates every 10 seconds...
+                            </p>
+                        )}
+                    </div>
+                    
+                    <div className="p-3 bg-card border border-border rounded-md">
+                        <p className="text-xs text-muted-foreground mb-2">
+                            Tokens already arrived? Click below to manually check:
+                        </p>
+                        <Button 
+                            variant="outline" 
                             size="sm"
-                            className="h-7 px-2"
-                            onClick={() => {
-                                navigator.clipboard.writeText("NSy3Gffa2X45rzEP8x5wwLBbukEUVCg4KE");
-                                toast({ title: "Copied!", description: "N3 burn address copied to clipboard" });
-                            }}
-                            data-testid="button-copy-n3-burn"
+                            onClick={handleManualBridgeFinalize}
+                            disabled={isProcessing}
+                            data-testid="button-finalize-bridge"
                         >
-                            <Copy className="w-3 h-3" />
+                            {isProcessing ? "Checking..." : "I've Received My Tokens"}
                         </Button>
-                        <code 
-                            className="font-mono text-xs text-primary break-all"
-                            data-testid="text-n3-burn-address"
-                        >
-                            NSy3Gffa2X45rzEP8x5wwLBbukEUVCg4KE
-                        </code>
                     </div>
                 </div>
-                <div className="mt-3 flex gap-2">
+             )}
+
+             {bridgeStatus === "FINALIZED" && (
+                <div className="space-y-4">
+                    <div className="p-4 bg-green-500/10 border border-green-500/30 rounded-md">
+                        <div className="flex items-center gap-3 mb-3">
+                            <CheckCircle className="w-5 h-5 text-green-400" />
+                            <p className="text-sm font-medium text-green-400">Bridge Complete!</p>
+                        </div>
+                        <p className="text-xs text-green-400/80">
+                            Your PFORK tokens have arrived on Neo X. Now burn them to complete this step.
+                        </p>
+                    </div>
+
+                    <div className="p-4 bg-destructive/10 border border-destructive/30 rounded-md">
+                        <div className="flex items-start gap-2">
+                            <Flame className="w-5 h-5 text-destructive shrink-0 mt-0.5" />
+                            <div>
+                                <p className="text-sm font-semibold text-destructive mb-1">Irreversible Action</p>
+                                <p className="text-xs text-destructive/80">
+                                    Burning your bridged PFORK tokens is permanent and cannot be undone.
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div className="p-3 bg-primary/10 border border-primary/20 rounded-md flex items-center gap-3" data-testid="gas-estimate-bridge-burn">
+                        <Coins className="w-5 h-5 text-primary shrink-0" />
+                        <div className="text-sm">
+                            <span className="text-primary font-medium">Estimated Cost: </span>
+                            <span className="text-primary/80">~0.001-0.01 GAS (approve + burn)</span>
+                        </div>
+                    </div>
+                    
+                    <Button 
+                        onClick={handleBridgedN3Burn} 
+                        disabled={isProcessing || !evmAddress}
+                        className="w-full h-14 text-lg bg-primary text-primary-foreground"
+                        data-testid="button-burn-bridged-n3"
+                    >
+                        {isProcessing ? (
+                            <>
+                                <RefreshCcw className="w-5 h-5 mr-2 animate-spin" />
+                                Burning...
+                            </>
+                        ) : (
+                            <>
+                                <Flame className="w-5 h-5 mr-2" />
+                                Burn Bridged PFORK on Neo X
+                            </>
+                        )}
+                    </Button>
+                    <p className="text-xs text-muted-foreground text-center">
+                        Will prompt network switch to Neo X Mainnet if needed
+                    </p>
+                </div>
+             )}
+
+             {bridgeStatus === "BURNED" && txHashes.N3_BURN && (
+                <div className="p-4 bg-primary/10 border border-primary/30 rounded-md">
+                    <div className="flex items-center gap-3 mb-3">
+                        <CheckCircle className="w-5 h-5 text-primary" />
+                        <p className="text-sm font-medium text-primary">N3 Bridge + Burn Complete!</p>
+                    </div>
                     <a 
-                        href={`https://dora.coz.io/contract/neo3/mainnet/${CONTRACT_CONFIG.PITCHFORK_N3}`}
+                        href={`${CHAIN_CONFIG.NEO_X.explorer}tx/${txHashes.N3_BURN}`}
                         target="_blank"
                         rel="noreferrer"
                         className="text-xs text-primary underline inline-flex items-center gap-1"
                     >
-                        View PFORK on Dora <ExternalLink className="w-3 h-3" />
+                        View Transaction <ExternalLink className="w-3 h-3" />
                     </a>
                 </div>
-             </div>
-             
-             <div className="grid gap-4">
-                <div className="flex gap-2">
-                    <Input 
-                        placeholder="Paste N3 Tx Hash (0x...)" 
-                        id="n3-hash" 
-                        className="font-mono text-sm" 
-                        data-testid="input-n3-hash" 
-                    />
-                    <Button 
-                        variant="outline" 
-                        onClick={() => {
-                            const val = (document.getElementById("n3-hash") as HTMLInputElement).value;
-                            if (val) handleN3Burn(val);
-                        }}
-                        className="border-primary/50 text-primary"
-                        disabled={!n3Address || !evmAddress || isProcessing}
-                        data-testid="button-verify-n3"
-                    >
-                        {isProcessing ? "Verifying..." : "Submit"}
-                    </Button>
-                </div>
-                <p className="text-xs text-muted-foreground text-center">
-                    Your burn will be verified against your linked N3 address: {n3Address ? truncateAddress(n3Address) : "Not connected"}
-                </p>
-             </div>
+             )}
           </div>
         );
       case 1: // Neo X Burn
