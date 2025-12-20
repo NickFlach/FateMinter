@@ -108,19 +108,19 @@ export default function MintFlow() {
 
   // Actions
   const handleN3Burn = async (manualHash?: string) => {
-    if (!manualHash) {
-      // Simulate N3 wallet interaction
-      toast({ title: "Initiating N3 Burn..." });
-      setIsProcessing(true);
-      await new Promise(r => setTimeout(r, 2000));
-      const mockHash = "0x" + Math.random().toString(16).slice(2) + "..." + Math.random().toString(16).slice(2);
-      setTxHashes(prev => ({ ...prev, N3_BURN: mockHash }));
-      setIsProcessing(false);
-      toast({ title: "Burn Confirmed!", description: "Pitchfork burned on N3." });
+    if (manualHash) {
+      setTxHashes(prev => ({ ...prev, N3_BURN: manualHash }));
+      toast({ 
+        title: "N3 Burn Hash Recorded", 
+        description: "Your N3 burn will be verified by the ritual verifier." 
+      });
       advanceStep();
     } else {
-      setTxHashes(prev => ({ ...prev, N3_BURN: manualHash }));
-      advanceStep();
+      toast({ 
+        title: "Manual Verification Required", 
+        description: "Burn PFORK on N3 using NeoLine, then paste the transaction hash below.",
+        variant: "destructive"
+      });
     }
   };
 
@@ -143,9 +143,11 @@ export default function MintFlow() {
       const pforkContract = new Contract(CONTRACT_CONFIG.PITCHFORK_NEOX, ERC20_ABI, signer);
       const ritualContract = new Contract(CONTRACT_CONFIG.RITUAL_NEOX, FATE_RITUAL_ABI, signer);
       
-      const burnAmount = parseUnits("1", 18);
+      const burnAmount = await ritualContract.PFORK_BURN_AMOUNT();
+      console.log("PFORK_BURN_AMOUNT from contract:", burnAmount.toString());
       
       const currentAllowance = await pforkContract.allowance(evmAddress, CONTRACT_CONFIG.RITUAL_NEOX);
+      console.log("Current allowance:", currentAllowance.toString());
       
       if (currentAllowance < burnAmount) {
         toast({ title: "Approving PFORK...", description: "Please confirm the approval transaction." });
@@ -276,23 +278,38 @@ export default function MintFlow() {
                 </div>
              </div>
              
-             <div className="grid gap-4">
-                <Button 
-                    onClick={() => handleN3Burn()} 
-                    disabled={isProcessing || !n3Address}
-                    className="h-16 text-lg bg-green-500/10 text-green-400 border border-green-500/50 hover:bg-green-500/20"
+             <div className="p-4 bg-primary/5 border border-primary/20 rounded-md mb-4">
+                <p className="text-sm text-primary/80 mb-3">
+                    N3 burns require manual verification. Use NeoLine wallet to burn PFORK on N3, then paste the transaction hash below.
+                </p>
+                <a 
+                    href={CONTRACT_CONFIG.PITCHFORK_N3 ? `https://dora.coz.io/contract/neo3/mainnet/${CONTRACT_CONFIG.PITCHFORK_N3}` : "#"}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-xs text-primary underline inline-flex items-center gap-1"
                 >
-                    {isProcessing ? <RefreshCcw className="animate-spin mr-2"/> : <Flame className="mr-2" />}
-                    Initiate Burn on N3
-                </Button>
-                <div className="relative">
-                    <div className="absolute inset-0 flex items-center"><span className="w-full border-t border-white/10" /></div>
-                    <div className="relative flex justify-center text-xs uppercase"><span className="bg-card px-2 text-muted-foreground">Or verify manually</span></div>
-                </div>
+                    View PFORK Contract on Dora <ExternalLink className="w-3 h-3" />
+                </a>
+             </div>
+             
+             <div className="grid gap-4">
                 <div className="flex gap-2">
-                    <Input placeholder="Paste N3 Tx Hash (0x...)" id="n3-hash" className="font-mono text-sm" />
-                    <Button variant="outline" onClick={() => handleN3Burn((document.getElementById("n3-hash") as HTMLInputElement).value)}>Verify</Button>
+                    <Input placeholder="Paste N3 Tx Hash" id="n3-hash" className="font-mono text-sm" data-testid="input-n3-hash" />
+                    <Button 
+                        variant="outline" 
+                        onClick={() => {
+                            const val = (document.getElementById("n3-hash") as HTMLInputElement).value;
+                            if (val) handleN3Burn(val);
+                        }}
+                        className="border-primary/50 text-primary"
+                        data-testid="button-verify-n3"
+                    >
+                        Submit
+                    </Button>
                 </div>
+                <p className="text-xs text-muted-foreground text-center">
+                    Your burn will be verified by the ritual verifier before the ritual can complete.
+                </p>
              </div>
           </div>
         );
