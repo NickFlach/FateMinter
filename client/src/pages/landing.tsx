@@ -68,7 +68,7 @@ export default function Landing() {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mt-24 max-w-5xl w-full">
           {[
             { title: "BURN", desc: "Sacrifice Pitchforks across 3 chains", icon: Flame },
-            { title: "PAY", desc: "Offer 1 NEO to the treasury", icon: Coins },
+            { title: "PAY", desc: "Offer 1 GAS to the treasury", icon: Coins },
             { title: "MINT", desc: "Receive FATE on Neo X", icon: ArrowRight }
           ].map((item, i) => (
             <motion.div 

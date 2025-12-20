@@ -71,7 +71,7 @@ The verifier validates burn amounts before submitting proofs:
    Submits tx hash, verifier validates and records
 
 4. Toll Payment (MetaMask)
-   User pays 1 NEO to treasury on Neo X
+   User pays 1 GAS to treasury on Neo X
    On-chain validation
 
 5. Mint FATE (MetaMask)
@@ -169,7 +169,7 @@ Click "Publish" in Replit to deploy to production
 | N3 Burn | Neo N3 | ~0.001-0.01 GAS |
 | Neo X Burn | Neo X | ~0.001-0.01 GAS |
 | ETH Burn | Ethereum | ~$2-10 USD (varies) |
-| Toll Payment | Neo X | 1 NEO + ~0.001 GAS |
+| Toll Payment | Neo X | 1 GAS + minor tx fee |
 | Mint FATE | Neo X | ~0.01-0.05 GAS |
 
 ## Contract Files for Audit

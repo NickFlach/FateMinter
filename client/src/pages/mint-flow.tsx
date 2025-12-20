@@ -28,7 +28,7 @@ const STEPS_INFO = [
   { id: "N3_BURN", label: "Burn N3" },
   { id: "NEOX_BURN", label: "Burn Neo X" },
   { id: "ETH_BURN", label: "Burn Eth" },
-  { id: "PAYMENT", label: "Pay 1 NEO" },
+  { id: "PAYMENT", label: "Pay 1 GAS" },
   { id: "MINT", label: "Mint FATE" }
 ];
 
@@ -770,7 +770,7 @@ export default function MintFlow() {
                 </div>
                 <div>
                     <h2 className="text-2xl font-bold font-display text-yellow-400">The Toll</h2>
-                    <p className="text-muted-foreground">Pay 1 NEO to the treasury to finalize the ritual.</p>
+                    <p className="text-muted-foreground">Pay 1 GAS to the treasury to finalize the ritual.</p>
                 </div>
              </div>
              
@@ -799,7 +799,7 @@ export default function MintFlow() {
                 </TabsContent>
                 <TabsContent value="n3" className="space-y-4">
                      <div className="p-4 bg-yellow-500/5 border border-yellow-500/20 rounded-md">
-                        <p className="text-sm text-yellow-200 mb-2">Send 1 NEO to Treasury:</p>
+                        <p className="text-sm text-yellow-200 mb-2">Send 1 GAS to Treasury:</p>
                         <code className="block bg-black p-2 rounded text-xs font-mono mb-4 break-all select-all">
                             {CONTRACT_CONFIG.TREASURY_N3}
                         </code>

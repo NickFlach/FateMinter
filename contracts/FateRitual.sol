@@ -16,7 +16,7 @@ import "@openzeppelin/contracts/token/ERC20/IERC20.sol";
  * 1) Burn 1 PFORK on Neo N3 (verified via Message Bridge OR trusted verifier)
  * 2) Burn 1 PFORK on Neo X (direct burnFrom caller)
  * 3) Burn 1 PFORK on Ethereum (verified via trusted verifier)
- * 4) Pay 1 NEO toll to treasury (on Neo X via msg.value OR verified N3 payment)
+ * 4) Pay 1 GAS toll to treasury (on Neo X via msg.value OR verified N3 payment)
  *
  * Security notes / changes vs original:
  * - Enforces EXACT toll amount on Neo X
@@ -55,7 +55,7 @@ contract FateRitual is Ownable, ReentrancyGuard {
     /// @notice Message bridge for N3 -> Neo X verification (optional)
     IMessageBridge public messageBridge;
 
-    /// @notice Required toll in native token (NEO on Neo X). Neo X uses 18 decimals.
+    /// @notice Required toll in native token (GAS on Neo X). Neo X uses 18 decimals.
     uint256 public constant TOLL_AMOUNT = 1 ether;
 
     /// @notice Amount of PFORK to burn on Neo X (configured; avoids decimals assumption)
@@ -371,7 +371,7 @@ contract FateRitual is Ownable, ReentrancyGuard {
     // =========================
 
     /**
-     * @notice Pay the 1 NEO toll on Neo X.
+     * @notice Pay the 1 GAS toll on Neo X.
      * @dev Enforces exact toll to prevent accidental overpayment.
      */
     function payToll() external payable nonReentrant whenNotPaused {
@@ -398,7 +398,7 @@ contract FateRitual is Ownable, ReentrancyGuard {
 
     /**
      * @notice Record N3 toll payment (verified off-chain by trusted verifier).
-     * @dev Requires participant consent signature. Proof assumes verifier has confirmed amount == 1 NEO.
+     * @dev Requires participant consent signature. Proof assumes verifier has confirmed amount == 1 GAS.
      */
     function verifyN3TollPayment(
         address participant,
