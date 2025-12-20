@@ -484,6 +484,14 @@ export default function MintFlow() {
                 </div>
              )}
              
+             <div className="p-3 bg-green-500/10 border border-green-500/20 rounded-md mb-4 flex items-center gap-3" data-testid="gas-estimate-neox">
+                <Coins className="w-5 h-5 text-green-400 shrink-0" />
+                <div className="text-sm">
+                    <span className="text-green-400 font-medium">Estimated Cost: </span>
+                    <span className="text-green-400/80">~0.001-0.01 GAS (2 transactions: approve + burn)</span>
+                </div>
+             </div>
+             
              <Button 
                 onClick={handleNeoXBurn} 
                 disabled={isProcessing || !evmAddress}
@@ -551,6 +559,14 @@ export default function MintFlow() {
                     >
                         View PFORK on Etherscan <ExternalLink className="w-3 h-3" />
                     </a>
+                </div>
+             </div>
+             
+             <div className="p-3 bg-purple-500/10 border border-purple-500/20 rounded-md mb-4 flex items-center gap-3" data-testid="gas-estimate-eth">
+                <Coins className="w-5 h-5 text-purple-400 shrink-0" />
+                <div className="text-sm">
+                    <span className="text-purple-400 font-medium">Estimated Cost: </span>
+                    <span className="text-purple-400/80">~$2-10 USD in ETH gas (varies with network)</span>
                 </div>
              </div>
              
@@ -640,6 +656,14 @@ export default function MintFlow() {
                 </div>
              </div>
              
+             <div className="p-3 bg-yellow-500/10 border border-yellow-500/20 rounded-md mb-4 flex items-center gap-3" data-testid="gas-estimate-toll">
+                <Coins className="w-5 h-5 text-yellow-400 shrink-0" />
+                <div className="text-sm">
+                    <span className="text-yellow-400 font-medium">Total Cost: </span>
+                    <span className="text-yellow-400/80">1 GAS + minor gas fee (~0.001 GAS)</span>
+                </div>
+             </div>
+             
              <Tabs defaultValue="neox" className="w-full">
                 <TabsList className="grid w-full grid-cols-2 mb-4 bg-black/40">
                     <TabsTrigger value="neox">Pay on Neo X</TabsTrigger>
@@ -695,6 +719,14 @@ export default function MintFlow() {
                 The requirements are met. The pitchforks are burned. The toll is paid.
              </p>
              
+             <div className="p-3 bg-primary/10 border border-primary/30 rounded-md mx-auto max-w-md flex items-center gap-3" data-testid="gas-estimate-mint">
+                <Coins className="w-5 h-5 text-primary shrink-0" />
+                <div className="text-sm">
+                    <span className="text-primary font-medium">Final Step Cost: </span>
+                    <span className="text-primary/80">~0.01-0.05 GAS on Neo X</span>
+                </div>
+             </div>
+             
              {txHashes.MINT ? (
                  <div className="p-6 bg-primary/10 border border-primary/50 rounded-xl mt-6">
                     <h3 className="text-xl font-bold text-primary mb-2">MINT SUCCESSFUL</h3>
@@ -749,6 +781,53 @@ export default function MintFlow() {
         />
 
         <div className="max-w-3xl mx-auto mt-12">
+            {/* Show ritual status for returning users */}
+            {(currentStepIndex > 0 || txHashes.MINT) && (
+              <div className="mb-8 p-4 bg-primary/5 border border-primary/20 rounded-md" data-testid="ritual-status-panel">
+                <div className="flex items-center gap-2 mb-3">
+                  <CheckCircle className="w-5 h-5 text-primary" />
+                  <h3 className="font-semibold text-foreground">
+                    {txHashes.MINT ? "Ritual Complete" : "Your Progress"}
+                  </h3>
+                </div>
+                <div className="space-y-2">
+                  {STEPS_INFO.map((step, index) => {
+                    const stepKey = step.id as keyof typeof txHashes;
+                    const hash = txHashes[stepKey];
+                    const isCompleted = index < currentStepIndex || (stepKey === "MINT" && txHashes.MINT);
+                    
+                    if (!isCompleted) return null;
+                    
+                    return (
+                      <div key={step.id} className="flex items-center justify-between text-sm" data-testid={`status-step-${step.id}`}>
+                        <span className="text-muted-foreground flex items-center gap-2">
+                          <span className="w-5 h-5 rounded-full bg-primary/20 flex items-center justify-center text-xs font-medium">
+                            {index + 1}
+                          </span>
+                          {step.label}
+                        </span>
+                        {hash ? (
+                          <span className="text-primary font-mono text-xs">{hash.slice(0, 10)}...</span>
+                        ) : (
+                          <CheckCircle className="w-4 h-4 text-primary" />
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+                {!txHashes.MINT && currentStepIndex < STEPS_INFO.length && (
+                  <p className="text-xs text-muted-foreground mt-3">
+                    Continue from step {currentStepIndex + 1}: {STEPS_INFO[currentStepIndex]?.label}
+                  </p>
+                )}
+                {txHashes.MINT && (
+                  <p className="text-xs text-primary mt-3 font-medium">
+                    All steps complete. You have attained FATE.
+                  </p>
+                )}
+              </div>
+            )}
+
             <Stepper currentStep={currentStepIndex} steps={STEPS_INFO.map((s, i) => ({
                 ...s,
                 status: i < currentStepIndex ? "completed" : i === currentStepIndex ? "active" : "locked"
