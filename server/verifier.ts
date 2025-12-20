@@ -2,7 +2,8 @@ import { ethers } from "ethers";
 import bs58 from "bs58";
 import { createHash } from "crypto";
 
-const DEAD_ADDRESS = "0x000000000000000000000000000000000000dEaD";
+// ETH burn address - using precompile address that MetaMask allows
+const ETH_BURN_ADDRESS = "0x0000000000000000000000000000000000000001";
 const N3_BURN_ADDRESS = "NSy3Gffa2X45rzEP8x5wwLBbukEUVCg4KE";
 
 // Zero hash (20 zero bytes) represents a null/burn recipient in some RPC encodings
@@ -213,7 +214,7 @@ export class BurnVerifier {
           log.topics[0] === ERC20_TRANSFER_TOPIC
         ) {
           const to = ethers.getAddress("0x" + log.topics[2].slice(26));
-          if (to.toLowerCase() === DEAD_ADDRESS.toLowerCase()) {
+          if (to.toLowerCase() === ETH_BURN_ADDRESS.toLowerCase()) {
             const from = ethers.getAddress("0x" + log.topics[1].slice(26));
             const amount = ethers.toBigInt(log.data);
             
@@ -226,7 +227,7 @@ export class BurnVerifier {
         }
       }
 
-      return { valid: false, error: "No PFORK burn to dead address found in transaction" };
+      return { valid: false, error: "No PFORK burn to burn address found in transaction" };
     } catch (error) {
       console.error("[Verifier] Error verifying ETH burn:", error);
       return { valid: false, error: String(error) };

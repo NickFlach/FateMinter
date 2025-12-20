@@ -15,7 +15,8 @@
 | Chain | Burn Address |
 |-------|--------------|
 | Neo N3 | `NSy3Gffa2X45rzEP8x5wwLBbukEUVCg4KE` |
-| Neo X / ETH | `0x000000000000000000000000000000000000dEaD` |
+| Neo X | `0x000000000000000000000000000000000000dEaD` |
+| Ethereum | `0x0000000000000000000000000000000000000001` |
 
 ### Required Environment Variables
 
@@ -63,11 +64,11 @@ The verifier validates burn amounts before submitting proofs:
    Submits tx hash, verifier validates and records
 
 2. Neo X Burn (MetaMask)
-   User burns 1 PFORK directly to dead address
+   User burns 1 PFORK directly to dead address (0x...dEaD)
    On-chain validation, no verifier needed
 
 3. ETH Burn (MetaMask)
-   User burns 1 PFORK on Ethereum to dead address
+   User burns 1 PFORK on Ethereum to precompile address (0x...0001)
    Submits tx hash, verifier validates and records
 
 4. Toll Payment (MetaMask)
