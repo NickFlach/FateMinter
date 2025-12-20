@@ -201,7 +201,7 @@ export default function Manifesto() {
                 The choice, as always, is yours."
               </p>
               <p className="text-center text-primary font-mono mt-6">
-                — The Lost Pirate Kingdom
+                — The Captain
               </p>
             </section>
 
