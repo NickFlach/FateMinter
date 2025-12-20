@@ -80,6 +80,28 @@ npm run db:push
 - **Platform**: https://spacechild.love
 - **Neo X Bridge SDK**: https://github.com/bane-labs/bridge-sdk-ts
 
+## Neo Message Bridge Integration
+
+The application supports two verification methods for N3 burns:
+
+### 1. Trusted Verifier (Current)
+The backend verifier wallet is set as a trusted verifier on the FateRitual contract. This allows direct verification without a message bridge.
+
+### 2. Message Bridge (Optional)
+For decentralized verification, the `NeoMessageBridge.sol` contract can be deployed:
+- Uses multi-signature validator attestation or authorized relayers
+- The backend can submit verified messages to the bridge
+- FateRitual verifies burns through the bridge contract
+
+**Setup for Message Bridge:**
+1. Deploy `contracts/NeoMessageBridge.sol` with threshold=1
+2. Call `bridge.setRelayer(verifierAddress, true)` to authorize the backend
+3. Call `ritual.setMessageBridge(bridgeAddress)` to connect them
+
+**Admin Endpoints:**
+- `GET /api/verifier/status` - Check verifier configuration status
+- `GET /api/admin/bridge-deploy-script` - Get deployment script for the bridge
+
 ## Recent Changes
 - December 2024: Initial implementation
   - Lore page with tokenomics and paradox of fire philosophy
@@ -94,6 +116,11 @@ npm run db:push
   - Gas cost estimates before each step
   - Status polling to sync progress across devices
   - Refactored FateDeployer to fix stack-too-deep errors
+- December 2024: Neo Message Bridge Integration
+  - Added NeoMessageBridge.sol for decentralized N3 verification
+  - Installed @bane-labs/bridge-sdk-ts for Neo X bridge integration
+  - Updated verifier to support both trusted verifier and bridge paths
+  - Added admin endpoints for bridge configuration status
 
 ## Deployment
 See `DEPLOYMENT.md` for the complete deployment cheat sheet including:

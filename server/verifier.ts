@@ -166,6 +166,15 @@ const FATE_RITUAL_VERIFY_ABI = [
   "function verifyN3Burn(address participant, bytes32 n3TxHash, bytes proof, bytes participantSig) external",
   "function verifyEthBurn(address participant, bytes32 ethTxHash, bytes participantSig) external",
   "function nonces(address) external view returns (uint256)",
+  "function messageBridge() external view returns (address)",
+  "function trustedVerifiers(address) external view returns (bool)",
+];
+
+const NEO_MESSAGE_BRIDGE_ABI = [
+  "function verifyN3Message(bytes32 messageHash, bytes proof) external view returns (bool)",
+  "function submitVerifiedMessage(bytes32 messageHash, bytes n3TxData) external",
+  "function isMessageVerified(bytes32 messageHash) external view returns (bool)",
+  "function authorizedRelayers(address) external view returns (bool)",
 ];
 
 export class BurnVerifier {
@@ -173,6 +182,12 @@ export class BurnVerifier {
   private neoXProvider: ethers.JsonRpcProvider;
   private verifierWallet?: ethers.Wallet;
   private ritualContract?: ethers.Contract;
+  private bridgeContract?: ethers.Contract;
+  private bridgeAddress?: string;
+  private isTrustedVerifier: boolean = false;
+  private isAuthorizedRelayer: boolean = false;
+  private isReady: boolean = false;
+  private initPromise?: Promise<void>;
 
   constructor() {
     this.ethProvider = new ethers.JsonRpcProvider(ETH_RPC_URL);
@@ -187,9 +202,73 @@ export class BurnVerifier {
         this.verifierWallet
       );
       console.log("[Verifier] Initialized with wallet:", this.verifierWallet.address);
+      
+      // Initialize async configuration and store promise for waiting
+      this.initPromise = this.initializeAsync();
     } else {
       console.log("[Verifier] Running in read-only mode (no VERIFIER_PRIVATE_KEY)");
+      this.isReady = true;
     }
+  }
+
+  private async initializeAsync() {
+    try {
+      // Check if verifier is trusted
+      if (this.ritualContract && this.verifierWallet) {
+        this.isTrustedVerifier = await this.ritualContract.trustedVerifiers(this.verifierWallet.address);
+        console.log("[Verifier] Is trusted verifier:", this.isTrustedVerifier);
+        
+        // Get the message bridge address from the ritual contract
+        this.bridgeAddress = await this.ritualContract.messageBridge();
+        console.log("[Verifier] Message bridge address:", this.bridgeAddress);
+        
+        if (this.bridgeAddress && this.bridgeAddress !== ethers.ZeroAddress) {
+          this.bridgeContract = new ethers.Contract(
+            this.bridgeAddress,
+            NEO_MESSAGE_BRIDGE_ABI,
+            this.verifierWallet
+          );
+          
+          // Check if we're an authorized relayer on the bridge
+          this.isAuthorizedRelayer = await this.bridgeContract.authorizedRelayers(this.verifierWallet.address);
+          console.log("[Verifier] Is authorized relayer:", this.isAuthorizedRelayer);
+        }
+      }
+    } catch (error) {
+      console.error("[Verifier] Error during async initialization:", error);
+    } finally {
+      this.isReady = true;
+      console.log("[Verifier] Initialization complete, ready for submissions");
+    }
+  }
+
+  async waitUntilReady(): Promise<void> {
+    if (this.isReady) return;
+    if (this.initPromise) {
+      await this.initPromise;
+    }
+  }
+
+  getVerifierAddress(): string | undefined {
+    return this.verifierWallet?.address;
+  }
+
+  getVerifierStatus(): {
+    address?: string;
+    isTrustedVerifier: boolean;
+    isAuthorizedRelayer: boolean;
+    bridgeAddress?: string;
+    hasBridge: boolean;
+    isReady: boolean;
+  } {
+    return {
+      address: this.verifierWallet?.address,
+      isTrustedVerifier: this.isTrustedVerifier,
+      isAuthorizedRelayer: this.isAuthorizedRelayer,
+      bridgeAddress: this.bridgeAddress,
+      hasBridge: !!this.bridgeAddress && this.bridgeAddress !== ethers.ZeroAddress,
+      isReady: this.isReady,
+    };
   }
 
   async verifyEthereumBurn(txHash: string): Promise<{
@@ -319,7 +398,11 @@ export class BurnVerifier {
       return { success: false, error: "Verifier not configured" };
     }
 
+    // Wait for initialization to complete before checking flags
+    await this.waitUntilReady();
+
     try {
+      // Verify the N3 burn transaction off-chain first
       const verification = await this.verifyN3Burn(n3TxHash);
       if (!verification.valid) {
         return { success: false, error: verification.error, verified: false };
@@ -359,20 +442,85 @@ export class BurnVerifier {
 
       const txHashBytes32 = ethers.zeroPadValue(ethers.toBeHex(n3TxHash), 32);
       
-      const tx = await this.ritualContract.verifyN3Burn(
-        participant,
-        txHashBytes32,
-        "0x",
-        consentSignature
-      );
+      // Determine verification method based on configuration
+      // Option 1: Trusted verifier - direct call
+      // Option 2: Message bridge relayer - submit to bridge first, then call ritual
+      // Option 3: Neither - error
       
-      const receipt = await tx.wait();
-      
-      return {
-        success: true,
-        txHash: receipt.hash,
-        verified: true,
-      };
+      if (this.isTrustedVerifier) {
+        // Direct trusted verifier path
+        console.log("[Verifier] Using trusted verifier path");
+        const tx = await this.ritualContract.verifyN3Burn(
+          participant,
+          txHashBytes32,
+          "0x",
+          consentSignature
+        );
+        
+        const receipt = await tx.wait();
+        
+        return {
+          success: true,
+          txHash: receipt.hash,
+          verified: true,
+        };
+      } else if (this.bridgeContract && this.isAuthorizedRelayer) {
+        // Message bridge path - submit proof to bridge first
+        console.log("[Verifier] Using message bridge path");
+        
+        // Check if message is already verified on the bridge
+        const isAlreadyVerified = await this.bridgeContract.isMessageVerified(txHashBytes32);
+        
+        if (!isAlreadyVerified) {
+          // Submit the verified message to the bridge
+          // Encode N3 transaction data as proof
+          const n3TxData = ethers.AbiCoder.defaultAbiCoder().encode(
+            ["string", "string", "string"],
+            [verification.from || "", verification.amount || "0", n3TxHash]
+          );
+          
+          console.log("[Verifier] Submitting message to bridge...");
+          const bridgeTx = await this.bridgeContract.submitVerifiedMessage(txHashBytes32, n3TxData);
+          await bridgeTx.wait();
+          console.log("[Verifier] Message submitted to bridge");
+        } else {
+          console.log("[Verifier] Message already verified on bridge");
+        }
+        
+        // Now call the ritual contract - it will verify via the bridge
+        const tx = await this.ritualContract.verifyN3Burn(
+          participant,
+          txHashBytes32,
+          "0x", // Empty proof - bridge already has the verification
+          consentSignature
+        );
+        
+        const receipt = await tx.wait();
+        
+        return {
+          success: true,
+          txHash: receipt.hash,
+          verified: true,
+        };
+      } else {
+        // Neither trusted nor bridge configured
+        const status = this.getVerifierStatus();
+        console.log("[Verifier] Cannot submit - not trusted and no bridge access:", status);
+        
+        let errorMsg = "Verification system not properly configured. ";
+        if (!status.hasBridge) {
+          errorMsg += "Message bridge not set on ritual contract. ";
+        } else if (!this.isAuthorizedRelayer) {
+          errorMsg += "Verifier is not an authorized relayer on the bridge. ";
+        }
+        errorMsg += `Verifier address: ${status.address}`;
+        
+        return { 
+          success: false, 
+          error: errorMsg,
+          verified: false 
+        };
+      }
     } catch (error: any) {
       console.error("[Verifier] Error submitting N3 burn:", error);
       return { success: false, error: error.reason || error.message };

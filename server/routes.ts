@@ -486,5 +486,81 @@ export async function registerRoutes(
     }
   });
 
+  // Get verifier status (for debugging/admin)
+  app.get("/api/verifier/status", async (req, res) => {
+    try {
+      const status = verifier.getVerifierStatus();
+      res.json({
+        configured: verifier.isConfigured(),
+        ...status,
+        instructions: !status.isTrustedVerifier && !status.isAuthorizedRelayer ? {
+          setupRequired: true,
+          message: "The verifier needs to be configured. Options:",
+          option1: {
+            name: "Set as Trusted Verifier",
+            description: "Contract owner calls setTrustedVerifier(verifierAddress, true) on FateRitual",
+            verifierAddress: status.address,
+          },
+          option2: {
+            name: "Configure Message Bridge",
+            description: "Deploy NeoMessageBridge, set as message bridge on FateRitual, and set verifier as authorized relayer",
+            steps: [
+              "1. Deploy NeoMessageBridge.sol with threshold=1",
+              "2. Call bridge.setRelayer(verifierAddress, true)",
+              "3. Call ritual.setMessageBridge(bridgeAddress)",
+            ],
+            verifierAddress: status.address,
+          },
+        } : null,
+      });
+    } catch (error) {
+      console.error("Error getting verifier status:", error);
+      res.status(500).json({ error: "Failed to get verifier status" });
+    }
+  });
+
+  // Generate deployment script for Message Bridge (admin helper)
+  app.get("/api/admin/bridge-deploy-script", async (req, res) => {
+    try {
+      const status = verifier.getVerifierStatus();
+      
+      const script = `
+// NeoMessageBridge Deployment Script
+// Run this with a wallet that owns the FateRitual contract
+
+// 1. Deploy NeoMessageBridge with threshold of 1 (single relayer)
+const bridgeFactory = await ethers.getContractFactory("NeoMessageBridge");
+const bridge = await bridgeFactory.deploy(1); // threshold = 1
+await bridge.waitForDeployment();
+console.log("NeoMessageBridge deployed to:", await bridge.getAddress());
+
+// 2. Set the backend verifier as an authorized relayer
+const verifierAddress = "${status.address}";
+await bridge.setRelayer(verifierAddress, true);
+console.log("Set verifier as authorized relayer");
+
+// 3. Connect to the FateRitual contract and set the message bridge
+const ritualAddress = "0x967AEa4663cBC6E3a822A8B8D2521b1fc5eaF7bB";
+const ritual = await ethers.getContractAt("FateRitual", ritualAddress);
+await ritual.setMessageBridge(await bridge.getAddress());
+console.log("Message bridge configured on FateRitual");
+
+// Done! The verifier can now submit N3 burn verifications through the bridge.
+`;
+
+      res.json({
+        verifierAddress: status.address,
+        ritualContractAddress: "0x967AEa4663cBC6E3a822A8B8D2521b1fc5eaF7bB",
+        deploymentScript: script,
+        solidityContract: "contracts/NeoMessageBridge.sol",
+        currentBridgeAddress: status.bridgeAddress,
+        hasBridge: status.hasBridge,
+      });
+    } catch (error) {
+      console.error("Error generating deploy script:", error);
+      res.status(500).json({ error: "Failed to generate deploy script" });
+    }
+  });
+
   return httpServer;
 }
