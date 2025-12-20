@@ -27,11 +27,6 @@ contract FateDeployer {
 
     /**
      * @notice Compute the FateRitual address that will be deployed with given parameters
-     * @param salt Unique salt for CREATE2 deployment
-     * @param fateToken The FateToken address (will be computed if deploying together)
-     * @param treasury Treasury address for toll payments
-     * @param pforkNeoX PFORK token address on Neo X
-     * @param pforkBurnAmount Amount of PFORK to burn (with decimals)
      */
     function computeRitualAddress(
         bytes32 salt,
@@ -40,43 +35,32 @@ contract FateDeployer {
         address pforkNeoX,
         uint256 pforkBurnAmount
     ) public view returns (address) {
-        bytes memory bytecode = abi.encodePacked(
-            type(FateRitual).creationCode,
-            abi.encode(fateToken, treasury, pforkNeoX, pforkBurnAmount)
-        );
         bytes32 hash = keccak256(
-            abi.encodePacked(bytes1(0xff), address(this), salt, keccak256(bytecode))
+            abi.encodePacked(
+                bytes1(0xff),
+                address(this),
+                salt,
+                keccak256(_getRitualBytecode(fateToken, treasury, pforkNeoX, pforkBurnAmount))
+            )
         );
         return address(uint160(uint256(hash)));
     }
 
     /**
      * @notice Simpler deployment: Deploy FateToken first, then FateRitual
-     * @dev Since FateToken.setRitualContract exists, we don't need complex CREATE2 for both
-     * @param treasury Treasury address for toll payments
-     * @param pforkNeoX PFORK token address on Neo X
-     * @param pforkBurnAmount Amount of PFORK to burn (with decimals)
-     * @return fateToken The deployed FateToken address
-     * @return fateRitual The deployed FateRitual address
      */
     function deploySimple(
         address treasury,
         address pforkNeoX,
         uint256 pforkBurnAmount
     ) external returns (address fateToken, address fateRitual) {
-        // Deploy FateToken with a placeholder ritual address
-        // Using address(1) as placeholder since address(0) reverts
         FateToken token = new FateToken(address(1));
         fateToken = address(token);
 
-        // Deploy FateRitual with the real FateToken address
         FateRitual ritual = new FateRitual(fateToken, treasury, pforkNeoX, pforkBurnAmount);
         fateRitual = address(ritual);
 
-        // Update FateToken with the real ritual address
         token.setRitualContract(fateRitual);
-
-        // Transfer ownership of both contracts to the deployer
         token.transferOwnership(msg.sender);
         ritual.transferOwnership(msg.sender);
 
@@ -85,12 +69,6 @@ contract FateDeployer {
 
     /**
      * @notice Deploy with true CREATE2 for deterministic addresses
-     * @param salt Unique salt for CREATE2 deployment
-     * @param treasury Treasury address for toll payments
-     * @param pforkNeoX PFORK token address on Neo X
-     * @param pforkBurnAmount Amount of PFORK to burn (with decimals)
-     * @return fateToken The deployed FateToken address
-     * @return fateRitual The deployed FateRitual address
      */
     function deployWithCreate2(
         bytes32 salt,
@@ -98,56 +76,19 @@ contract FateDeployer {
         address pforkNeoX,
         uint256 pforkBurnAmount
     ) external returns (address fateToken, address fateRitual) {
-        // Use different salts for token and ritual to avoid collision
-        bytes32 tokenSalt = keccak256(abi.encodePacked(salt, "TOKEN"));
-        bytes32 ritualSalt = keccak256(abi.encodePacked(salt, "RITUAL"));
+        (bytes32 tokenSalt, bytes32 ritualSalt) = _deriveSalts(salt);
+        
+        address predictedToken = _predictTokenAddress(tokenSalt);
+        address predictedRitual = _predictRitualAddress(ritualSalt, predictedToken, treasury, pforkNeoX, pforkBurnAmount);
 
-        // Step 1: Pre-compute the token address
-        bytes memory tokenBytecode = abi.encodePacked(
-            type(FateToken).creationCode,
-            abi.encode(address(1)) // placeholder
-        );
-        address predictedToken = address(uint160(uint256(keccak256(
-            abi.encodePacked(bytes1(0xff), address(this), tokenSalt, keccak256(tokenBytecode))
-        ))));
-
-        // Step 2: Pre-compute the ritual address using predicted token
-        bytes memory ritualBytecode = abi.encodePacked(
-            type(FateRitual).creationCode,
-            abi.encode(predictedToken, treasury, pforkNeoX, pforkBurnAmount)
-        );
-        address predictedRitual = address(uint160(uint256(keccak256(
-            abi.encodePacked(bytes1(0xff), address(this), ritualSalt, keccak256(ritualBytecode))
-        ))));
-
-        // Step 3: Deploy FateToken with placeholder
-        FateToken token = new FateToken{salt: tokenSalt}(address(1));
-        fateToken = address(token);
-        require(fateToken == predictedToken, "Token prediction failed");
-
-        // Step 4: Deploy FateRitual
-        FateRitual ritual = new FateRitual{salt: ritualSalt}(fateToken, treasury, pforkNeoX, pforkBurnAmount);
-        fateRitual = address(ritual);
-        require(fateRitual == predictedRitual, "Ritual prediction failed");
-
-        // Step 5: Update token with real ritual address
-        token.setRitualContract(fateRitual);
-
-        // Step 6: Transfer ownership
-        token.transferOwnership(msg.sender);
-        ritual.transferOwnership(msg.sender);
+        fateToken = _deployToken(tokenSalt, predictedToken);
+        fateRitual = _deployRitual(ritualSalt, predictedRitual, fateToken, treasury, pforkNeoX, pforkBurnAmount);
 
         emit Deployed(fateToken, fateRitual, salt);
     }
 
     /**
      * @notice Pre-compute addresses for deployWithCreate2
-     * @param salt The salt to use
-     * @param treasury Treasury address
-     * @param pforkNeoX PFORK token address
-     * @param pforkBurnAmount Burn amount
-     * @return predictedToken The predicted FateToken address
-     * @return predictedRitual The predicted FateRitual address
      */
     function predictAddresses(
         bytes32 salt,
@@ -155,23 +96,79 @@ contract FateDeployer {
         address pforkNeoX,
         uint256 pforkBurnAmount
     ) external view returns (address predictedToken, address predictedRitual) {
-        bytes32 tokenSalt = keccak256(abi.encodePacked(salt, "TOKEN"));
-        bytes32 ritualSalt = keccak256(abi.encodePacked(salt, "RITUAL"));
+        (bytes32 tokenSalt, bytes32 ritualSalt) = _deriveSalts(salt);
+        predictedToken = _predictTokenAddress(tokenSalt);
+        predictedRitual = _predictRitualAddress(ritualSalt, predictedToken, treasury, pforkNeoX, pforkBurnAmount);
+    }
 
-        bytes memory tokenBytecode = abi.encodePacked(
-            type(FateToken).creationCode,
-            abi.encode(address(1))
-        );
-        predictedToken = address(uint160(uint256(keccak256(
-            abi.encodePacked(bytes1(0xff), address(this), tokenSalt, keccak256(tokenBytecode))
-        ))));
+    // ============ Internal Helpers ============
 
-        bytes memory ritualBytecode = abi.encodePacked(
+    function _deriveSalts(bytes32 salt) internal pure returns (bytes32 tokenSalt, bytes32 ritualSalt) {
+        tokenSalt = keccak256(abi.encodePacked(salt, "TOKEN"));
+        ritualSalt = keccak256(abi.encodePacked(salt, "RITUAL"));
+    }
+
+    function _getTokenBytecode() internal pure returns (bytes memory) {
+        return abi.encodePacked(type(FateToken).creationCode, abi.encode(address(1)));
+    }
+
+    function _getRitualBytecode(
+        address fateToken,
+        address treasury,
+        address pforkNeoX,
+        uint256 pforkBurnAmount
+    ) internal pure returns (bytes memory) {
+        return abi.encodePacked(
             type(FateRitual).creationCode,
-            abi.encode(predictedToken, treasury, pforkNeoX, pforkBurnAmount)
+            abi.encode(fateToken, treasury, pforkNeoX, pforkBurnAmount)
         );
-        predictedRitual = address(uint160(uint256(keccak256(
-            abi.encodePacked(bytes1(0xff), address(this), ritualSalt, keccak256(ritualBytecode))
-        ))));
+    }
+
+    function _predictTokenAddress(bytes32 tokenSalt) internal view returns (address) {
+        bytes32 hash = keccak256(
+            abi.encodePacked(bytes1(0xff), address(this), tokenSalt, keccak256(_getTokenBytecode()))
+        );
+        return address(uint160(uint256(hash)));
+    }
+
+    function _predictRitualAddress(
+        bytes32 ritualSalt,
+        address fateToken,
+        address treasury,
+        address pforkNeoX,
+        uint256 pforkBurnAmount
+    ) internal view returns (address) {
+        bytes32 hash = keccak256(
+            abi.encodePacked(
+                bytes1(0xff),
+                address(this),
+                ritualSalt,
+                keccak256(_getRitualBytecode(fateToken, treasury, pforkNeoX, pforkBurnAmount))
+            )
+        );
+        return address(uint160(uint256(hash)));
+    }
+
+    function _deployToken(bytes32 tokenSalt, address predictedToken) internal returns (address fateToken) {
+        FateToken token = new FateToken{salt: tokenSalt}(address(1));
+        fateToken = address(token);
+        require(fateToken == predictedToken, "Token prediction failed");
+    }
+
+    function _deployRitual(
+        bytes32 ritualSalt,
+        address predictedRitual,
+        address fateToken,
+        address treasury,
+        address pforkNeoX,
+        uint256 pforkBurnAmount
+    ) internal returns (address fateRitual) {
+        FateRitual ritual = new FateRitual{salt: ritualSalt}(fateToken, treasury, pforkNeoX, pforkBurnAmount);
+        fateRitual = address(ritual);
+        require(fateRitual == predictedRitual, "Ritual prediction failed");
+
+        FateToken(fateToken).setRitualContract(fateRitual);
+        FateToken(fateToken).transferOwnership(msg.sender);
+        ritual.transferOwnership(msg.sender);
     }
 }
