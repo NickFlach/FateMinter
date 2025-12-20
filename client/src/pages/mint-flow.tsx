@@ -12,7 +12,7 @@ import { CONTRACT_CONFIG } from "@/config/contracts";
 import { FATE_RITUAL_ABI } from "@/config/abi/FateRitual";
 import { CHAIN_CONFIG, truncateAddress } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
-import { Flame, CheckCircle, ArrowRight, ExternalLink, RefreshCcw, Coins } from "lucide-react";
+import { Flame, CheckCircle, ArrowRight, ExternalLink, RefreshCcw, Coins, Copy } from "lucide-react";
 import pitchforkImg from "@assets/generated_images/neon_glowing_pitchfork_symbol.png";
 import fateImg from "@assets/generated_images/mystical_fate_token_coin.png";
 
@@ -503,10 +503,33 @@ export default function MintFlow() {
                 <ol className="text-sm text-primary/80 space-y-2 list-decimal list-inside">
                     <li>Open NeoLine wallet extension</li>
                     <li>Go to the PFORK token and click "Transfer"</li>
-                    <li>Send 1 PFORK to the burn address (null address)</li>
+                    <li>Send 1 PFORK to the burn address below</li>
                     <li>Copy the transaction hash after confirmation</li>
                     <li>Paste it below to submit for verification</li>
                 </ol>
+                <div className="mt-3 p-2 bg-background/50 rounded border border-primary/20">
+                    <p className="text-xs text-muted-foreground mb-1">N3 Burn Address:</p>
+                    <div className="flex items-center gap-2">
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 px-2"
+                            onClick={() => {
+                                navigator.clipboard.writeText("NSy3Gffa2X45rzEP8x5wwLBbukEUVCg4KE");
+                                toast({ title: "Copied!", description: "N3 burn address copied to clipboard" });
+                            }}
+                            data-testid="button-copy-n3-burn"
+                        >
+                            <Copy className="w-3 h-3" />
+                        </Button>
+                        <code 
+                            className="font-mono text-xs text-primary break-all"
+                            data-testid="text-n3-burn-address"
+                        >
+                            NSy3Gffa2X45rzEP8x5wwLBbukEUVCg4KE
+                        </code>
+                    </div>
+                </div>
                 <div className="mt-3 flex gap-2">
                     <a 
                         href={`https://dora.coz.io/contract/neo3/mainnet/${CONTRACT_CONFIG.PITCHFORK_N3}`}

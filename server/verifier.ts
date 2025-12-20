@@ -1,6 +1,133 @@
 import { ethers } from "ethers";
+import bs58 from "bs58";
+import { createHash } from "crypto";
 
 const DEAD_ADDRESS = "0x000000000000000000000000000000000000dEaD";
+const N3_BURN_ADDRESS = "NSy3Gffa2X45rzEP8x5wwLBbukEUVCg4KE";
+
+// Zero hash (20 zero bytes) represents a null/burn recipient in some RPC encodings
+const ZERO_HASH_BASE64 = Buffer.alloc(20, 0).toString("base64"); // "AAAAAAAAAAAAAAAAAAAAAAAAAAA="
+
+// Convert Neo N3 address to script hash bytes (little-endian as stored in Neo)
+function n3AddressToScriptHashBytes(address: string): Buffer | null {
+  try {
+    const decoded = bs58.decode(address);
+    // Format: [version byte (1)] [script hash (20)] [checksum (4)]
+    if (decoded.length !== 25) return null;
+    
+    // Verify version byte is 0x35 (53 decimal) for Neo N3 mainnet
+    if (decoded[0] !== 0x35) return null;
+    
+    // Verify checksum
+    const data = decoded.slice(0, 21);
+    const checksum = decoded.slice(21, 25);
+    const hash1 = createHash("sha256").update(data).digest();
+    const hash2 = createHash("sha256").update(hash1).digest();
+    const computedChecksum = hash2.slice(0, 4);
+    
+    if (!checksum.every((b, i) => b === computedChecksum[i])) return null;
+    
+    return Buffer.from(decoded.slice(1, 21));
+  } catch {
+    return null;
+  }
+}
+
+// Convert script hash bytes (from RPC) to N3 address
+function scriptHashBytesToN3Address(scriptHashBytes: Buffer): string | null {
+  try {
+    if (scriptHashBytes.length !== 20) return null;
+    
+    // Add version byte
+    const data = Buffer.concat([Buffer.from([0x35]), scriptHashBytes]);
+    
+    // Compute checksum
+    const hash1 = createHash("sha256").update(data).digest();
+    const hash2 = createHash("sha256").update(hash1).digest();
+    const checksum = hash2.slice(0, 4);
+    
+    // Encode as Base58
+    const fullData = Buffer.concat([data, checksum]);
+    return bs58.encode(fullData);
+  } catch {
+    return null;
+  }
+}
+
+// Pre-compute the burn address script hash in both endianness
+const N3_BURN_SCRIPT_HASH_LE = n3AddressToScriptHashBytes(N3_BURN_ADDRESS);
+const N3_BURN_SCRIPT_HASH_BE = N3_BURN_SCRIPT_HASH_LE 
+  ? Buffer.from(Array.from(N3_BURN_SCRIPT_HASH_LE).reverse()) 
+  : null;
+
+// Base64 encodings for comparison with RPC notification payloads
+const N3_BURN_SCRIPT_HASH_LE_BASE64 = N3_BURN_SCRIPT_HASH_LE?.toString("base64") || "";
+const N3_BURN_SCRIPT_HASH_BE_BASE64 = N3_BURN_SCRIPT_HASH_BE?.toString("base64") || "";
+
+// Check if a recipient value indicates a burn (null, empty, zero-hash, or designated burn address)
+function isN3BurnRecipient(recipientValue: any): boolean {
+  // Null or empty string is a standard burn
+  if (recipientValue === null || recipientValue === "") return true;
+  
+  if (typeof recipientValue !== "string") return false;
+  
+  // Zero hash (20 zero bytes) represents null in some encodings
+  if (recipientValue === ZERO_HASH_BASE64) return true;
+  
+  // Check if it matches our designated burn address (both endianness)
+  if (recipientValue === N3_BURN_SCRIPT_HASH_LE_BASE64) return true;
+  if (recipientValue === N3_BURN_SCRIPT_HASH_BE_BASE64) return true;
+  
+  return false;
+}
+
+// Check if an RPC script hash (base64) matches a given N3 address
+// Tries both endianness since Neo RPC format can vary
+function rpcScriptHashMatchesAddress(base64ScriptHash: string | null, n3Address: string): boolean {
+  if (!base64ScriptHash) return false;
+  
+  try {
+    const rpcBytes = Buffer.from(base64ScriptHash, "base64");
+    if (rpcBytes.length !== 20) return false;
+    
+    const addressBytes = n3AddressToScriptHashBytes(n3Address);
+    if (!addressBytes) return false;
+    
+    // Check direct match (same endianness)
+    if (rpcBytes.equals(addressBytes)) return true;
+    
+    // Check reversed match (different endianness)
+    const reversedRpcBytes = Buffer.from(Array.from(rpcBytes).reverse());
+    if (reversedRpcBytes.equals(addressBytes)) return true;
+    
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+// Convert RPC base64 script hash to N3 address for display
+// Returns the address if conversion is successful, otherwise the original base64
+function rpcScriptHashToAddress(base64Value: string | null): string | null {
+  if (!base64Value) return null;
+  try {
+    const bytes = Buffer.from(base64Value, "base64");
+    if (bytes.length !== 20) return base64Value;
+    
+    // Try direct encoding
+    const direct = scriptHashBytesToN3Address(bytes);
+    if (direct) return direct;
+    
+    // Try reversed bytes
+    const reversedBytes = Buffer.from(Array.from(bytes).reverse());
+    const reversed = scriptHashBytesToN3Address(reversedBytes);
+    if (reversed) return reversed;
+    
+    return base64Value;
+  } catch {
+    return base64Value;
+  }
+}
 
 const ERC20_TRANSFER_TOPIC = ethers.id("Transfer(address,address,uint256)");
 
@@ -109,6 +236,7 @@ export class BurnVerifier {
   async verifyN3Burn(txHash: string): Promise<{
     valid: boolean;
     from?: string;
+    fromRaw?: string | null;
     amount?: string;
     error?: string;
   }> {
@@ -151,10 +279,15 @@ export class BurnVerifier {
             const toValue = state.value[1];
             const amountValue = state.value[2];
             
-            if (toValue.value === null || toValue.value === "") {
+            // Check if recipient indicates a burn
+            if (isN3BurnRecipient(toValue.value)) {
+              const fromBase64 = fromValue.value;
+              const fromAddress = fromBase64 ? rpcScriptHashToAddress(fromBase64) : null;
+              
               return {
                 valid: true,
-                from: fromValue.value || "unknown",
+                from: fromAddress || fromBase64 || "unknown",
+                fromRaw: fromBase64 || null, // Raw base64 for script hash comparison
                 amount: amountValue.value || "1",
               };
             }
@@ -193,7 +326,12 @@ export class BurnVerifier {
         };
       }
 
-      if (verification.from?.toLowerCase() !== expectedN3Address.toLowerCase()) {
+      // Compare sender using script hash comparison (handles endianness)
+      const senderMatches = verification.fromRaw 
+        ? rpcScriptHashMatchesAddress(verification.fromRaw, expectedN3Address)
+        : verification.from?.toLowerCase() === expectedN3Address.toLowerCase();
+      
+      if (!senderMatches) {
         return { 
           success: false, 
           error: `Burn was from ${verification.from}, not your linked N3 address ${expectedN3Address}`,

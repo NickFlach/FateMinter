@@ -11,6 +11,12 @@
 | PFORK (Neo X) | `0x216490C8E6b33b4d8A2390dADcf9f433E30da60F` | Neo X |
 | PFORK (ETH) | `0x536d98Ad83F7d0230B9384e606208802ECD728FE` | Ethereum |
 
+### Burn Addresses
+| Chain | Burn Address |
+|-------|--------------|
+| Neo N3 | `NSy3Gffa2X45rzEP8x5wwLBbukEUVCg4KE` |
+| Neo X / ETH | `0x000000000000000000000000000000000000dEaD` |
+
 ### Required Environment Variables
 
 | Variable | Description | Required |
