@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Wallet, CheckCircle2, AlertCircle, ExternalLink } from "lucide-react";
+import { Wallet, CheckCircle2, AlertCircle, ExternalLink, RefreshCcw } from "lucide-react";
 import { truncateAddress, CHAIN_CONFIG, cn } from "@/lib/utils";
 import { getNeoLineN3, waitForNeoLine, isNeoLineAvailable, type NeoLineN3 } from "@/lib/neoline";
 
@@ -30,18 +30,39 @@ export function WalletConnect({
   const [neoLineAvailable, setNeoLineAvailable] = useState(false);
   const [neoline, setNeoline] = useState<NeoLineN3 | null>(null);
 
-  // Check for NeoLine on mount
+  // Check for NeoLine on mount (with longer timeout for deployed environments)
   useEffect(() => {
     const checkNeoLine = async () => {
-      const available = await waitForNeoLine(3000);
+      console.log("[WalletConnect] Checking for NeoLine...");
+      const available = await waitForNeoLine(8000);
       setNeoLineAvailable(available);
       if (available) {
         const instance = await getNeoLineN3();
         setNeoline(instance);
+        console.log("[WalletConnect] NeoLine instance:", instance ? "ready" : "failed");
+      } else {
+        console.log("[WalletConnect] NeoLine not detected after timeout");
       }
     };
     checkNeoLine();
   }, []);
+  
+  // Retry NeoLine detection
+  const retryNeoLineDetection = async () => {
+    setError("");
+    console.log("[WalletConnect] Retrying NeoLine detection...");
+    const available = await waitForNeoLine(5000);
+    setNeoLineAvailable(available);
+    if (available) {
+      const instance = await getNeoLineN3();
+      setNeoline(instance);
+      if (!instance) {
+        setError("NeoLine detected but failed to initialize. Try refreshing the page.");
+      }
+    } else {
+      setError("NeoLine not detected. Make sure the extension is installed and enabled.");
+    }
+  };
 
   // Connect to NeoLine
   const connectNeoLine = async () => {
@@ -140,20 +161,37 @@ export function WalletConnect({
                   {isConnectingN3 ? "Connecting..." : "Connect NeoLine"}
                 </Button>
               ) : (
-                <a 
-                  href="https://neoline.io/" 
-                  target="_blank" 
-                  rel="noreferrer"
-                  className="block"
-                >
-                  <Button 
-                    variant="outline"
-                    className="w-full border-green-500/30 text-green-400"
-                    data-testid="button-install-neoline"
-                  >
-                    Install NeoLine <ExternalLink className="w-4 h-4 ml-2" />
-                  </Button>
-                </a>
+                <div className="flex flex-col gap-2">
+                  <div className="flex gap-2">
+                    <a 
+                      href="https://neoline.io/" 
+                      target="_blank" 
+                      rel="noreferrer"
+                      className="flex-1"
+                    >
+                      <Button 
+                        variant="outline"
+                        className="w-full border-green-500/30 text-green-400"
+                        data-testid="button-install-neoline"
+                      >
+                        Install NeoLine <ExternalLink className="w-4 h-4 ml-2" />
+                      </Button>
+                    </a>
+                    <Button 
+                      variant="outline"
+                      size="icon"
+                      onClick={retryNeoLineDetection}
+                      className="border-green-500/30 text-green-400"
+                      data-testid="button-retry-neoline"
+                      title="Retry detection"
+                    >
+                      <RefreshCcw className="w-4 h-4" />
+                    </Button>
+                  </div>
+                  <p className="text-xs text-muted-foreground text-center">
+                    Already installed? Click retry or use manual entry below.
+                  </p>
+                </div>
               )}
               
               <div className="relative">

@@ -58,43 +58,106 @@ export interface SendResult {
 
 // Check if NeoLine is available
 export function isNeoLineAvailable(): boolean {
-  return typeof window !== 'undefined' && 
-         typeof (window as any).NEOLine !== 'undefined';
+  if (typeof window === 'undefined') return false;
+  
+  const win = window as any;
+  return typeof win.NEOLine !== 'undefined' || 
+         typeof win.NEOLineN3 !== 'undefined' ||
+         typeof win.neoline !== 'undefined';
+}
+
+// Get the NeoLine object (handles different injection patterns)
+function getNeoLineObject(): any {
+  const win = window as any;
+  return win.NEOLine || win.NEOLineN3 || win.neoline;
 }
 
 // Get NeoLine N3 instance
 export async function getNeoLineN3(): Promise<NeoLineN3 | null> {
   if (!isNeoLineAvailable()) {
+    console.log("[NeoLine] Extension not detected");
     return null;
   }
   
   try {
-    const neolineN3 = new (window as any).NEOLine.N3.Provider();
-    return neolineN3 as NeoLineN3;
+    const NEOLine = getNeoLineObject();
+    
+    // Try different provider patterns NeoLine might use
+    if (NEOLine?.N3?.Provider) {
+      const neolineN3 = new NEOLine.N3.Provider();
+      console.log("[NeoLine] Connected via NEOLine.N3.Provider");
+      return neolineN3 as NeoLineN3;
+    }
+    
+    // Some versions expose the provider directly
+    if (NEOLine?.N3) {
+      console.log("[NeoLine] Connected via NEOLine.N3");
+      return NEOLine.N3 as NeoLineN3;
+    }
+    
+    // Fallback for older versions
+    if (typeof NEOLine === 'function') {
+      const instance = new NEOLine();
+      if (instance.N3) {
+        console.log("[NeoLine] Connected via NEOLine instance");
+        return instance.N3 as NeoLineN3;
+      }
+    }
+    
+    console.warn("[NeoLine] Extension found but couldn't initialize provider");
+    return null;
   } catch (e) {
-    console.error("Failed to initialize NeoLine N3:", e);
+    console.error("[NeoLine] Failed to initialize:", e);
     return null;
   }
 }
 
-// Wait for NeoLine to be ready
-export function waitForNeoLine(timeout = 5000): Promise<boolean> {
+// Wait for NeoLine to be ready (with event listener support)
+export function waitForNeoLine(timeout = 8000): Promise<boolean> {
   return new Promise((resolve) => {
+    // Already available
     if (isNeoLineAvailable()) {
+      console.log("[NeoLine] Already available");
       resolve(true);
       return;
     }
     
+    let resolved = false;
+    
+    // Listen for NeoLine ready event
+    const handleReady = () => {
+      if (!resolved) {
+        resolved = true;
+        console.log("[NeoLine] Ready event received");
+        window.removeEventListener('NEOLine.NEO.EVENT.READY', handleReady);
+        resolve(true);
+      }
+    };
+    
+    window.addEventListener('NEOLine.NEO.EVENT.READY', handleReady);
+    
+    // Also poll in case event was missed or fires differently
     const startTime = Date.now();
     const checkInterval = setInterval(() => {
-      if (isNeoLineAvailable()) {
+      if (resolved) {
         clearInterval(checkInterval);
+        return;
+      }
+      
+      if (isNeoLineAvailable()) {
+        resolved = true;
+        clearInterval(checkInterval);
+        window.removeEventListener('NEOLine.NEO.EVENT.READY', handleReady);
+        console.log("[NeoLine] Detected via polling");
         resolve(true);
       } else if (Date.now() - startTime >= timeout) {
+        resolved = true;
         clearInterval(checkInterval);
+        window.removeEventListener('NEOLine.NEO.EVENT.READY', handleReady);
+        console.log("[NeoLine] Timeout - not detected");
         resolve(false);
       }
-    }, 100);
+    }, 200);
   });
 }
 
