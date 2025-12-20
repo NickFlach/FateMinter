@@ -27,8 +27,8 @@ A cross-chain token burning ritual application where users burn PFORK (Pitchfork
 | Neo N3 | PFORK | `0x6f6b80ba2c1c24f16c971c6ae0d30b260d06dbbe` |
 | Neo X | PFORK | `0x216490C8E6b33b4d8A2390dADcf9f433E30da60F` |
 | Ethereum | PFORK | `0x536d98Ad83F7d0230B9384e606208802ECD728FE` |
-| Neo X | FATE | `0xA2f7A50CBc790fA29b5C69Da097fb3Eb9b3AdFCA` |
-| Neo X | FateRitual | `0xE59a9C79b49139F8ad8f005d752F065EA1BE9cC0` |
+| Neo X | FATE | `0x97921766802428581E11B6716c7EB2605e5AA771` |
+| Neo X | FateRitual | `0x967AEa4663cBC6E3a822A8B8D2521b1fc5eaF7bB` |
 
 ## Supply Limits
 - **Neo N3**: 9 million PFORK

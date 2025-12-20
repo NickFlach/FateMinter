@@ -138,7 +138,7 @@ const NEOX_RPC_URL = "https://mainnet-1.rpc.banelabs.org";
 const CONTRACT_CONFIG = {
   PITCHFORK_N3: "0x6f6b80ba2c1c24f16c971c6ae0d30b260d06dbbe",
   PITCHFORK_ETH: "0x536d98Ad83F7d0230B9384e606208802ECD728FE",
-  RITUAL_NEOX: "0xE59a9C79b49139F8ad8f005d752F065EA1BE9cC0",
+  RITUAL_NEOX: "0x967AEa4663cBC6E3a822A8B8D2521b1fc5eaF7bB",
 };
 
 // Required burn amounts (1 PFORK on each chain, with respective decimals)
