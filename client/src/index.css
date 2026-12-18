@@ -57,6 +57,109 @@
   text-shadow: 0 0 10px var(--color-primary), 0 0 20px var(--color-primary);
 }
 
+/* Flame text animation - animated text shadow for burning effect */
+.flame-text {
+  position: relative;
+  display: inline-block;
+  animation: flame-flicker 2s ease-in-out infinite;
+}
+
+@keyframes flame-flicker {
+  0%, 100% {
+    text-shadow: 
+      0 0 10px rgba(34, 197, 94, 0.8),
+      0 0 20px rgba(34, 197, 94, 0.6),
+      0 -5px 30px rgba(34, 197, 94, 0.4),
+      0 -10px 40px rgba(255, 255, 255, 0.2);
+  }
+  25% {
+    text-shadow: 
+      0 0 15px rgba(34, 197, 94, 0.9),
+      0 0 25px rgba(34, 197, 94, 0.7),
+      0 -8px 35px rgba(34, 197, 94, 0.5),
+      0 -15px 45px rgba(255, 255, 255, 0.3),
+      0 -20px 50px rgba(34, 197, 94, 0.2);
+  }
+  50% {
+    text-shadow: 
+      0 0 12px rgba(34, 197, 94, 0.85),
+      0 0 22px rgba(34, 197, 94, 0.65),
+      0 -6px 32px rgba(255, 255, 255, 0.35),
+      0 -12px 42px rgba(34, 197, 94, 0.3),
+      0 -18px 55px rgba(255, 255, 255, 0.15);
+  }
+  75% {
+    text-shadow: 
+      0 0 18px rgba(34, 197, 94, 0.95),
+      0 0 28px rgba(34, 197, 94, 0.75),
+      0 -10px 38px rgba(34, 197, 94, 0.55),
+      0 -18px 48px rgba(255, 255, 255, 0.25),
+      0 -25px 60px rgba(34, 197, 94, 0.15);
+  }
+}
+
+/* Ember particles floating up */
+.flame-container {
+  position: relative;
+  display: inline-block;
+}
+
+.flame-container::before {
+  content: '';
+  position: absolute;
+  top: -30px;
+  left: 10%;
+  right: 10%;
+  height: 80%;
+  background: 
+    radial-gradient(ellipse at 15% 100%, rgba(34, 197, 94, 0.6) 0%, transparent 8%),
+    radial-gradient(ellipse at 35% 95%, rgba(255, 255, 255, 0.5) 0%, transparent 6%),
+    radial-gradient(ellipse at 55% 100%, rgba(34, 197, 94, 0.5) 0%, transparent 7%),
+    radial-gradient(ellipse at 75% 92%, rgba(255, 255, 255, 0.4) 0%, transparent 5%),
+    radial-gradient(ellipse at 25% 98%, rgba(34, 197, 94, 0.4) 0%, transparent 6%),
+    radial-gradient(ellipse at 85% 100%, rgba(34, 197, 94, 0.55) 0%, transparent 7%),
+    radial-gradient(ellipse at 45% 90%, rgba(255, 255, 255, 0.35) 0%, transparent 5%);
+  animation: ember-rise 2.5s ease-in-out infinite;
+  pointer-events: none;
+  z-index: 10;
+  filter: blur(2px);
+}
+
+.flame-container::after {
+  content: '';
+  position: absolute;
+  top: -40px;
+  left: 5%;
+  right: 5%;
+  height: 60%;
+  background: 
+    radial-gradient(ellipse at 20% 100%, rgba(255, 255, 255, 0.4) 0%, transparent 5%),
+    radial-gradient(ellipse at 50% 95%, rgba(34, 197, 94, 0.45) 0%, transparent 6%),
+    radial-gradient(ellipse at 80% 100%, rgba(255, 255, 255, 0.35) 0%, transparent 5%);
+  animation: ember-rise 3s ease-in-out infinite;
+  animation-delay: 0.5s;
+  pointer-events: none;
+  z-index: 10;
+  filter: blur(3px);
+}
+
+@keyframes ember-rise {
+  0% {
+    transform: translateY(10px);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.8;
+  }
+  80% {
+    opacity: 0.6;
+  }
+  100% {
+    transform: translateY(-25px);
+    opacity: 0;
+  }
+}
+
 .glow-box {
   box-shadow: 0 0 15px -5px var(--color-primary);
 }

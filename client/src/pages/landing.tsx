@@ -12,14 +12,14 @@ export default function Landing() {
 
       <header className="container mx-auto px-6 py-6 flex justify-between items-center relative z-10">
         <div className="flex items-center gap-2">
-          <div className="w-8 h-8 bg-primary rounded-sm flex items-center justify-center">
-             <Flame className="text-black w-5 h-5" />
-          </div>
+          
           <span className="text-xl font-display font-bold tracking-wider">PITCHFORKS</span>
         </div>
-        <Button variant="outline" className="border-primary/50 text-primary hover:bg-primary/10">
-          Connect Wallet
-        </Button>
+        <Link href="/stats">
+          <Button variant="outline" className="border-primary/50 text-primary hover:bg-primary/10" data-testid="button-stats">
+            View Stats
+          </Button>
+        </Link>
       </header>
 
       <main className="flex-1 container mx-auto px-6 flex flex-col justify-center items-center text-center relative z-10">
@@ -34,9 +34,14 @@ export default function Landing() {
             <span className="text-sm font-mono text-gray-300">NEO X MAINNET MINTING LIVE</span>
           </div>
 
-          <h1 className="text-6xl md:text-8xl font-display font-black leading-tight tracking-tighter glow-text">
-            BURN THE <br />
-            <span className="text-primary">PITCHFORKS</span>
+          <h1 className="text-6xl md:text-8xl font-display font-black leading-tight tracking-tighter">
+            <span className="flame-container">
+              <span className="flame-text glow-text" data-text="BURN THE">BURN THE</span>
+            </span>
+            <br />
+            <span className="flame-container">
+              <span className="flame-text text-primary" data-text="PITCHFORKS">PITCHFORKS</span>
+            </span>
           </h1>
 
           <p className="text-xl md:text-2xl text-muted-foreground max-w-2xl mx-auto font-light leading-relaxed">
@@ -51,9 +56,11 @@ export default function Landing() {
                 <ArrowRight className="ml-2 w-5 h-5" />
               </Button>
             </Link>
-            <Button size="lg" variant="outline" className="h-14 px-8 text-lg border-white/20 hover:bg-white/5">
-              READ MANIFESTO
-            </Button>
+            <Link href="/lore">
+              <Button size="lg" variant="outline" className="h-14 px-8 text-lg border-white/20 hover:bg-white/5" data-testid="button-lore">
+                READ THE LORE
+              </Button>
+            </Link>
           </div>
         </motion.div>
 
@@ -61,7 +68,7 @@ export default function Landing() {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mt-24 max-w-5xl w-full">
           {[
             { title: "BURN", desc: "Sacrifice Pitchforks across 3 chains", icon: Flame },
-            { title: "PAY", desc: "Offer 1 NEO to the treasury", icon: Coins },
+            { title: "PAY", desc: "Offer 1 GAS to the treasury", icon: Coins },
             { title: "MINT", desc: "Receive FATE on Neo X", icon: ArrowRight }
           ].map((item, i) => (
             <motion.div 

@@ -6,12 +6,16 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/not-found";
 import Landing from "@/pages/landing";
 import MintFlow from "@/pages/mint-flow";
+import Lore from "@/pages/lore";
+import Stats from "@/pages/stats";
 
 function Router() {
   return (
     <Switch>
       <Route path="/" component={Landing}/>
       <Route path="/mint" component={MintFlow}/>
+      <Route path="/lore" component={Lore}/>
+      <Route path="/stats" component={Stats}/>
       <Route component={NotFound} />
     </Switch>
   );
